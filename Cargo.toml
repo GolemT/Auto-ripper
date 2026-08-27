@@ -11,3 +11,7 @@ tempfile = "3"
 [profile.release]
 opt-level = 3
 lto = true
+
+[workspace]
+resolver = "2"
+members = ["crates/client", "crates/server", "crates/shared",]

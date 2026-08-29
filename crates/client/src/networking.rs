@@ -70,6 +70,12 @@ fn auth_connection_tailscale() -> Output {
         .expect("failed to execute process")
 }
 
+fn ping_connection_tailscale(conn: Connection) -> Output {
+    Command::new("tailscale")
+    .arg(format!("ping {}", conn.addr))
+    .output().expect("failed to execute process")
+}
+
 fn stop_connection_tailscale() -> Output {
     Command::new("tailscale")
         .arg("down")

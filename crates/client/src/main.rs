@@ -1,10 +1,11 @@
-use log::info;
+use anyhow::Ok;
 
+mod installer;
 mod mkv;
 
 #[tokio::main]
-async fn main() {
-    info!("Starting application!");
+async fn main() -> Result<(), anyhow::Error> {
+    mkv::make_mkv()?;
 
-    info!("Ending Application");
+    Ok(())
 }

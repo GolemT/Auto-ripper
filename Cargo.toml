@@ -3,4 +3,4 @@ resolver = "2"
 members = ["crates/client", "crates/server", "crates/shared",]
 
 [workspace.dependencies]
-libtailscale = "0.2.2"
+

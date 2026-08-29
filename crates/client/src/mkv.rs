@@ -4,16 +4,16 @@ use std::process::Command;
 use anyhow::Ok;
 
 pub fn make_mkv() -> Result<(), anyhow::Error> {
-    dbg!("Creating mkv files");
+    eprintln!("Creating mkv files");
     let output = get_command()?.output()?;
 
-    dbg!("makeMKV ran, checking results");
+    eprintln!("makeMKV ran, checking results");
     match output.status.success() {
         true => return Ok(()),
         false => {
             // for some reason makemkv only uses stdout
             let stdout = String::from_utf8_lossy(&output.stdout);
-            dbg!("makeMKV ran into an error");
+            eprintln!("makeMKV ran into an error");
             return Err(anyhow!("makemkvcon failed: {stdout}"));
         }
     }

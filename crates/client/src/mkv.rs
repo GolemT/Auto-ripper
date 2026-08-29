@@ -11,7 +11,8 @@ pub fn make_mkv() -> Result<(), anyhow::Error> {
     match output.status.success() {
         true => return Ok(()),
         false => {
-            let stdout = String::from_utf8_lossy(&output.stderr);
+            // for some reason makemkv only uses stdout
+            let stdout = String::from_utf8_lossy(&output.stdout);
             dbg!("makeMKV ran into an error");
             return Err(anyhow!("makemkvcon failed: {stdout}"));
         }
@@ -36,11 +37,17 @@ fn get_command() -> Result<Command, anyhow::Error> {
 
 #[cfg(target_os = "windows")]
 fn get_command() -> Result<Command, anyhow::Error> {
+    const MAKEMKV_PATH: &str = r"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe";
+    if !std::path::Path::new(MAKEMKV_PATH).exists() {
+        return Err(anyhow!(
+            "MakeMKV not found at {MAKEMKV_PATH} — is it installed?"
+        ));
+    }
     let Some(home_dir) = std::env::home_dir() else {
         return Err(anyhow!("Couldnt find Home directory"));
     };
     let output_path = home_dir.join("Videos").join("staging");
-    let mut cmd = Command::new("makemkvcon");
+    let mut cmd = Command::new(MAKEMKV_PATH);
     // actual arguments
     cmd.args(["-r", "mkv", "disc:0", "all"]);
     cmd.arg(output_path);

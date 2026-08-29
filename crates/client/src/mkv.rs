@@ -4,10 +4,10 @@ use std::process::Command;
 use anyhow::Ok;
 
 pub fn make_mkv() -> Result<(), anyhow::Error> {
-    eprintln!("Creating mkv files");
+    println!("Creating mkv files");
     let output = get_command()?.output()?;
 
-    eprintln!("makeMKV ran, checking results");
+    println!("makeMKV ran, checking results");
     match output.status.success() {
         true => return Ok(()),
         false => {

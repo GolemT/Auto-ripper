@@ -5,9 +5,7 @@ use anyhow::Ok;
 
 pub fn make_mkv() -> Result<(), anyhow::Error> {
     dbg!("Creating mkv files");
-    let output = get_command()
-        .args(["-r", "mkv", "disc:0", "all", "~/Videos/staging"])
-        .output()?;
+    let output = get_command()?.output()?;
 
     dbg!("makeMKV ran, checking results");
     match output.status.success() {
@@ -22,13 +20,29 @@ pub fn make_mkv() -> Result<(), anyhow::Error> {
 
 // Get the mkv creation command based on the target os. Needed since we get different install methods
 #[cfg(target_os = "linux")]
-fn get_command() -> Command {
+fn get_command() -> Result<Command, anyhow::Error> {
+    let Some(home_dir) = std::env::home_dir() else {
+        return Err(anyhow!("Couldnt find Home directory"));
+    };
+    let output_path = home_dir.join("Videos").join("staging");
     let mut cmd = Command::new("flatpak");
+    // binary
     cmd.args(["run", "--command=makemkvcon", "com.makemkv.MakeMKV"]);
-    cmd
+    // actual arguments
+    cmd.args(["-r", "mkv", "disc:0", "all"]);
+    cmd.arg(output_path);
+    Ok(cmd)
 }
 
 #[cfg(target_os = "windows")]
-fn get_command() -> Command {
-    Command::new("makemkvcon")
+fn get_command() -> Result<Command, anyhow::Error> {
+    let Some(home_dir) = std::env::home_dir() else {
+        return Err(anyhow!("Couldnt find Home directory"));
+    };
+    let output_path = home_dir.join("Videos").join("staging");
+    let mut cmd = Command::new("makemkvcon");
+    // actual arguments
+    cmd.args(["-r", "mkv", "disc:0", "all"]);
+    cmd.arg(output_path);
+    Ok(cmd)
 }

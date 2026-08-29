@@ -1,5 +1,6 @@
 use env_file;
 use std::io::{Read, Write};
+use std::process::{Command, Output};
 use std::sync::Arc;
 use russh::client;
 use russh::keys::PublicKeyOrCertificate;
@@ -11,7 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 struct  Connection {
     addr: String,
     tcp_port: String,
-    auth_key: String,
+    password: String,
     user: String,
     path: String,
     target: String,
@@ -22,7 +23,7 @@ impl Connection {
         Connection {
             addr : env_file::read("ADRESS").unwrap_or("default_key".to_string()),
             tcp_port: env_file::read("TCP_PORT").unwrap_or("default_key".to_string()),
-            auth_key : env_file::read("AUTH_KEY").unwrap_or("default_key".to_string()),
+            password : env_file::read("PASSWORD").unwrap_or("default_key".to_string()),
             path : "".to_string(),
             target: "".to_string(),
             user: "".to_string(),
@@ -53,12 +54,27 @@ impl client::Handler for ClientHandler {
     }
 }
 
-fn start_connection_tailscale(conn: Connection) {
-
+fn start_connection_tailscale() -> Output {
+    Command::new("tailscale")
+        .arg("up")
+        .output()
+        .expect("failed to execute process")
 }
 
-fn stop_connection_tailscale(){
+fn auth_connection_tailscale() -> Output {
+    let auth_key = env_file::read("TS_AUTH_KEY").unwrap_or("default_key".to_string());
+    Command::new("tailscale")
+        .arg("login")
+        .arg(format!("--auth-key={}", auth_key))
+        .output()
+        .expect("failed to execute process")
+}
 
+fn stop_connection_tailscale() -> Output {
+    Command::new("tailscale")
+        .arg("down")
+        .output()
+        .expect("failed to execute process")
 }
 
 async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -67,7 +83,7 @@ async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error + S
 
     let mut session = client::connect(config, addr, ClientHandler).await?;
 
-    match session.authenticate_password(&conn.user, &conn.auth_key).await? {
+    match session.authenticate_password(&conn.user, &conn.password).await? {
         AuthResult::Success => {}
         AuthResult::Failure { remaining_methods, partial_success } => {
             return Err(Box::from(format!(
@@ -97,8 +113,4 @@ async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error + S
     session.disconnect(russh::Disconnect::ByApplication, "done", "en").await?;
 
     Ok(())
-}
-
-fn check_connection() {
-
 }

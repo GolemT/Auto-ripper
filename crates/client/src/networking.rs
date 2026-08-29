@@ -1,15 +1,15 @@
 use env_file;
+rustuse russh::client;
+use russh::client::AuthResult;
+use russh::keys::PublicKeyOrCertificate;
+use russh_sftp::client::SftpSession;
 use std::io::{Read, Write};
 use std::process::{Command, Output};
 use std::sync::Arc;
-use russh::client;
-use russh::keys::PublicKeyOrCertificate;
-use russh_sftp::client::SftpSession;
-use russh::client::AuthResult;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-struct  Connection {
+struct Connection {
     addr: String,
     tcp_port: String,
     password: String,
@@ -21,10 +21,10 @@ struct  Connection {
 impl Connection {
     fn new() -> Connection {
         Connection {
-            addr : env_file::read("ADRESS").unwrap_or("default_key".to_string()),
+            addr: env_file::read("ADRESS").unwrap_or("default_key".to_string()),
             tcp_port: env_file::read("TCP_PORT").unwrap_or("default_key".to_string()),
-            password : env_file::read("PASSWORD").unwrap_or("default_key".to_string()),
-            path : "".to_string(),
+            password: env_file::read("PASSWORD").unwrap_or("default_key".to_string()),
+            path: "".to_string(),
             target: "".to_string(),
             user: "".to_string(),
         }
@@ -38,7 +38,6 @@ impl Connection {
     fn set_target(&mut self, target: String) {
         self.target = target;
     }
-
 }
 
 struct ClientHandler;
@@ -72,8 +71,9 @@ fn auth_connection_tailscale() -> Output {
 
 fn ping_connection_tailscale(conn: Connection) -> Output {
     Command::new("tailscale")
-    .arg(format!("ping {}", conn.addr))
-    .output().expect("failed to execute process")
+        .arg(format!("ping {}", conn.addr))
+        .output()
+        .expect("failed to execute process")
 }
 
 fn stop_connection_tailscale() -> Output {
@@ -89,9 +89,15 @@ async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error + S
 
     let mut session = client::connect(config, addr, ClientHandler).await?;
 
-    match session.authenticate_password(&conn.user, &conn.password).await? {
+    match session
+        .authenticate_password(&conn.user, &conn.password)
+        .await?
+    {
         AuthResult::Success => {}
-        AuthResult::Failure { remaining_methods, partial_success } => {
+        AuthResult::Failure {
+            remaining_methods,
+            partial_success,
+        } => {
             return Err(Box::from(format!(
                 "authentication failed (remaining methods: {:?}, partial: {})",
                 remaining_methods, partial_success
@@ -116,7 +122,9 @@ async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error + S
     }
     remote_file.shutdown().await?;
     sftp.close().await?;
-    session.disconnect(russh::Disconnect::ByApplication, "done", "en").await?;
+    session
+        .disconnect(russh::Disconnect::ByApplication, "done", "en")
+        .await?;
 
     Ok(())
 }

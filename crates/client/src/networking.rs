@@ -1,5 +1,5 @@
 use env_file;
-rustuse russh::client;
+use russh::client;
 use russh::client::AuthResult;
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;

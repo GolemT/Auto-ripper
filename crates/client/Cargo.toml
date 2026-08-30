@@ -10,3 +10,4 @@ russh-sftp = "2"
 shared = { path="../shared"}
 anyhow = "1.0.104"
 tokio = { version = "1.53.1", features = ["full"] }
+eframe = "0.29"

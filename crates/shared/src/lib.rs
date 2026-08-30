@@ -1,8 +1,10 @@
 use std::path::PathBuf;
 
-pub enum Content {
-    Movie(Movie),
-    Show(Show),
+#[derive(Default, PartialEq, Clone, Copy)]
+pub enum ContentType {
+    #[default]
+    Movie,
+    Show,
 }
 
 pub struct Movie {

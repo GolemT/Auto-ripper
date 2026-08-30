@@ -1,11 +1,12 @@
 use anyhow::anyhow;
+use std::fs::create_dir;
 use std::process::Command;
 
 use anyhow::Ok;
 
-pub fn make_mkv() -> Result<(), anyhow::Error> {
+pub async fn make_mkv(folder_name: &String, output: &String) -> Result<(), anyhow::Error> {
     println!("Creating mkv files");
-    let output = get_command()?.output()?;
+    let output = get_command(folder_name)?.output()?;
 
     println!("makeMKV ran, checking results");
     match output.status.success() {
@@ -21,11 +22,12 @@ pub fn make_mkv() -> Result<(), anyhow::Error> {
 
 // Get the mkv creation command based on the target os. Needed since we get different install methods
 #[cfg(target_os = "linux")]
-fn get_command() -> Result<Command, anyhow::Error> {
+fn get_command(folder_name: &String) -> Result<Command, anyhow::Error> {
     let Some(home_dir) = std::env::home_dir() else {
         return Err(anyhow!("Couldnt find Home directory"));
     };
-    let output_path = home_dir.join("Videos").join("staging");
+    let output_path = home_dir.join("Videos").join("staging").join(folder_name);
+    create_dir(&output_path)?;
     let mut cmd = Command::new("flatpak");
     // binary
     cmd.args(["run", "--command=makemkvcon", "com.makemkv.MakeMKV"]);
@@ -36,7 +38,7 @@ fn get_command() -> Result<Command, anyhow::Error> {
 }
 
 #[cfg(target_os = "windows")]
-fn get_command() -> Result<Command, anyhow::Error> {
+fn get_command(folder_name: &String) -> Result<Command, anyhow::Error> {
     const MAKEMKV_PATH: &str = r"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe";
     if !std::path::Path::new(MAKEMKV_PATH).exists() {
         return Err(anyhow!(
@@ -46,7 +48,8 @@ fn get_command() -> Result<Command, anyhow::Error> {
     let Some(home_dir) = std::env::home_dir() else {
         return Err(anyhow!("Couldnt find Home directory"));
     };
-    let output_path = home_dir.join("Videos").join("staging");
+    let output_path = home_dir.join("Videos").join("staging").join(folder_name);
+    create_dir(&output_path)?;
     let mut cmd = Command::new(MAKEMKV_PATH);
     // actual arguments
     cmd.args(["-r", "mkv", "disc:0", "all"]);

@@ -17,6 +17,10 @@ build-linux:
   stage: build
   image: rust:1-bookworm
   script:
+    # TS_KEY is a GitLab CI/CD variable; cargo/rustc inherit it from the job
+    # environment, which is what a compile-time `env!("TS_KEY")` needs to
+    # bake it into the binary.
+    - test -n "$TS_KEY" || (echo "TS_KEY CI/CD variable is not set - required to embed the auth key into the release binary" && exit 1)
     - cargo build --release -p client
     - mkdir -p dist
     - cp target/release/client dist/auto-ripper-linux-x86_64
@@ -32,6 +36,7 @@ build-windows:
     - apt-get update -qq && apt-get install -y -qq mingw-w64
     - rustup target add x86_64-pc-windows-gnu
   script:
+    - test -n "$TS_KEY" || (echo "TS_KEY CI/CD variable is not set - required to embed the auth key into the release binary" && exit 1)
     - cargo build --release -p client --target x86_64-pc-windows-gnu
     - mkdir -p dist
     - cp target/x86_64-pc-windows-gnu/release/client.exe dist/auto-ripper-windows-x86_64.exe

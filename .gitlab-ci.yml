@@ -1,0 +1,62 @@
+stages:
+  - build
+  - release
+
+# Only ever runs when someone clicks "Run pipeline" in the GitLab UI —
+# regular pushes to branches/MRs don't trigger a release build.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+variables:
+  RELEASE_VERSION:
+    value: "0.1.0"
+    description: "Version to release (no leading 'v'). Becomes tag v$RELEASE_VERSION."
+
+build-linux:
+  stage: build
+  image: rust:1-bookworm
+  script:
+    - cargo build --release -p client
+    - mkdir -p dist
+    - cp target/release/client dist/auto-ripper-linux-x86_64
+  artifacts:
+    paths:
+      - dist/auto-ripper-linux-x86_64
+    expire_in: 1 week
+
+build-windows:
+  stage: build
+  image: rust:1-bookworm
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq mingw-w64
+    - rustup target add x86_64-pc-windows-gnu
+  script:
+    - cargo build --release -p client --target x86_64-pc-windows-gnu
+    - mkdir -p dist
+    - cp target/x86_64-pc-windows-gnu/release/client.exe dist/auto-ripper-windows-x86_64.exe
+  artifacts:
+    paths:
+      - dist/auto-ripper-windows-x86_64.exe
+    expire_in: 1 week
+
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  needs:
+    - job: build-linux
+      artifacts: false
+    - job: build-windows
+      artifacts: false
+  script:
+    - echo "Creating release v$RELEASE_VERSION"
+  release:
+    tag_name: "v$RELEASE_VERSION"
+    name: "v$RELEASE_VERSION"
+    description: "Automated release v$RELEASE_VERSION"
+    assets:
+      links:
+        - name: "auto-ripper-linux-x86_64"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_REF_NAME}/raw/dist/auto-ripper-linux-x86_64?job=build-linux"
+        - name: "auto-ripper-windows-x86_64.exe"
+          url: "${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_REF_NAME}/raw/dist/auto-ripper-windows-x86_64.exe?job=build-windows"

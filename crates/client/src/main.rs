@@ -108,13 +108,16 @@ impl eframe::App for App {
 
                 let status_for_send = self.status.clone();
                 let ctx_for_send = ctx.clone();
+                let output = self.output_path.clone();
 
-                conn.set_path(format!("asdf{}", &folder_name_for_send));
+                conn.set_path(format!("{}{}", output,&folder_name_for_send));
                 conn.set_target(format!("/home/jellyfin/landing/{}", &folder_name_for_send));
                 let sending = std::thread::spawn(move || {
                     let rt = tokio::runtime::Runtime::new().unwrap();
                     let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                        rt.block_on(async move { networking::send_data(conn).await });
+                        rt.block_on(async move {
+                            networking::send_data(conn).await
+                        });
 
                     let mut s = status_for_send.lock().unwrap();
                     *s = match result {

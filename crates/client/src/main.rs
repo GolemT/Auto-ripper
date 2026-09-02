@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 mod installer;
 mod mkv;
 mod networking;
+mod zip;
+
 use networking::Connection;
 
 fn main() -> eframe::Result<()> {
@@ -104,20 +106,48 @@ impl eframe::App for App {
                 });
 
                 ripping.join().unwrap();
+                *self.status.lock().unwrap() = "Zipping...".to_string();
+
+                let status_for_zip = self.status.clone();
+                let ctx_for_zip = ctx.clone();
+                let output_for_zip = self.output_path.clone();
+                let folder_name_for_zip = folder_name.clone();
+
+                let zipping = std::thread::spawn(move || {
+                    let rt = tokio::runtime::Runtime::new().unwrap();
+                    let result = rt.block_on(zip::zip_folder(folder_name_for_zip, output_for_zip));
+
+                    let mut s = status_for_zip.lock().unwrap();
+                    let zip_path = match result {
+                        Ok(path) => {
+                            *s = "Zipped".to_string();
+                            Some(path)
+                        }
+                        Err(e) => {
+                            *s = format!("Error zipping: {e}");
+                            None
+                        }
+                    };
+                    ctx_for_zip.request_repaint();
+                    zip_path
+                });
+
+                let zip_path = match zipping.join().unwrap() {
+                    Some(path) => path,
+                    None => return, // zipping failed — bail before sending, status already set
+                };
+
                 *self.status.lock().unwrap() = "Sending data to the server...".to_string();
 
                 let status_for_send = self.status.clone();
                 let ctx_for_send = ctx.clone();
-                let output = self.output_path.clone();
 
-                conn.set_path(format!("{}{}", output,&folder_name_for_send));
+                conn.set_path(zip_path.clone());
                 conn.set_target(format!("/home/jellyfin/landing/{}", &folder_name_for_send));
                 let sending = std::thread::spawn(move || {
                     let rt = tokio::runtime::Runtime::new().unwrap();
                     let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                        rt.block_on(async move {
-                            networking::send_data(conn).await
-                        });
+                        rt.block_on(async move { networking::send_data(conn).await });
 
                     let mut s = status_for_send.lock().unwrap();
                     *s = match result {

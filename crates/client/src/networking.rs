@@ -23,7 +23,7 @@ impl Connection {
         Connection {
             addr: env_file::read("ADDRESS").unwrap_or("default_key".to_string()),
             password: env_file::read("PASSWORD").unwrap_or("default_key".to_string()),
-            user: env_file::read("USER").unwrap_or("default_key".to_string()),
+            user: "tech".to_string(),
             tcp_port: "22".to_string(),
             target: "".to_string(),
             path: "".to_string(),

@@ -1,5 +1,7 @@
 use eframe::egui;
+use log::info;
 use shared::ContentType;
+use std::fmt::Display;
 use std::sync::{Arc, Mutex};
 mod installer;
 mod mkv;
@@ -30,136 +32,144 @@ struct App {
     content_type: ContentType,
     disk: String,
     output_path: String,
-    status: Arc<Mutex<String>>,
+    status: Arc<Mutex<AppState>>,
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ctx, |ui| {
+            let busy = matches!(
+                *self.status.lock().unwrap(),
+                AppState::Ripping | AppState::Zipping | AppState::Sending
+            );
+            if busy {
+                ctx.request_repaint();
+            }
             ui.heading("Movie Ripper");
             ui.separator();
             let mut conn = Connection::new();
-            egui::Grid::new("input_grid")
-                .num_columns(2)
-                .spacing([10.0, 8.0])
-                .show(ui, |ui| {
-                    ui.label("Title:");
-                    ui.text_edit_singleline(&mut self.title);
-                    ui.end_row();
-
-                    ui.label("Release Year:");
-                    ui.text_edit_singleline(&mut self.release_year);
-                    ui.end_row();
-
-                    ui.label("Type:");
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut self.content_type, ContentType::Movie, "Movie");
-                        ui.selectable_value(&mut self.content_type, ContentType::Show, "Show");
-                    });
-                    ui.end_row();
-
-                    if self.content_type == ContentType::Show {
-                        ui.label("Disk:");
-                        ui.text_edit_singleline(&mut self.disk);
+            ui.add_enabled_ui(!busy, |ui| {
+                egui::Grid::new("input_grid")
+                    .num_columns(2)
+                    .spacing([10.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label("Title:");
+                        ui.text_edit_singleline(&mut self.title);
                         ui.end_row();
-                    }
-                });
 
-            ui.separator();
+                        ui.label("Release Year:");
+                        ui.text_edit_singleline(&mut self.release_year);
+                        ui.end_row();
 
-            let folder_name = self.preview_folder_name();
-            let folder_name_for_send = folder_name.clone();
+                        ui.label("Type:");
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(
+                                &mut self.content_type,
+                                ContentType::Movie,
+                                "Movie",
+                            );
+                            ui.selectable_value(&mut self.content_type, ContentType::Show, "Show");
+                        });
+                        ui.end_row();
 
-            ui.label(format!("Folder name: {folder_name}"));
-
-            // collect validation problems
-            let errors = self.validate();
-            for err in &errors {
-                ui.colored_label(egui::Color32::RED, format!("⚠ {err}"));
-            }
-
-            ui.separator();
-
-            let can_start = errors.is_empty();
-            if ui
-                .add_enabled(can_start, egui::Button::new("Start Rip"))
-                .clicked()
-            {
-                *self.status.lock().unwrap() = "Ripping...".to_string();
-
-                let folder_name_for_ripping = folder_name.clone();
-                let output = self.output_path.clone();
-
-                let status_for_rip = self.status.clone();
-                let ctx_for_rip = ctx.clone();
-
-                let ripping = std::thread::spawn(move || {
-                    let rt = tokio::runtime::Runtime::new().unwrap();
-                    let result = rt.block_on(mkv::make_mkv(&folder_name_for_ripping, &output));
-
-                    let mut s = status_for_rip.lock().unwrap();
-                    *s = match result {
-                        Ok(_) => "Done".to_string(),
-                        Err(e) => format!("Error: {e}"),
-                    };
-                    ctx_for_rip.request_repaint();
-                });
-
-                ripping.join().unwrap();
-                *self.status.lock().unwrap() = "Zipping...".to_string();
-
-                let status_for_zip = self.status.clone();
-                let ctx_for_zip = ctx.clone();
-                let output_for_zip = self.output_path.clone();
-                let folder_name_for_zip = folder_name.clone();
-
-                let zipping = std::thread::spawn(move || {
-                    let rt = tokio::runtime::Runtime::new().unwrap();
-                    let result = rt.block_on(zip::zip_folder(folder_name_for_zip, output_for_zip));
-
-                    let mut s = status_for_zip.lock().unwrap();
-                    let zip_path = match result {
-                        Ok(path) => {
-                            *s = "Zipped".to_string();
-                            Some(path)
+                        if self.content_type == ContentType::Show {
+                            ui.label("Disk:");
+                            ui.text_edit_singleline(&mut self.disk);
+                            ui.end_row();
                         }
-                        Err(e) => {
-                            *s = format!("Error zipping: {e}");
-                            None
-                        }
-                    };
-                    ctx_for_zip.request_repaint();
-                    zip_path
-                });
+                    });
 
-                let zip_path = match zipping.join().unwrap() {
-                    Some(path) => path,
-                    None => return, // zipping failed — bail before sending, status already set
-                };
+                ui.separator();
 
-                *self.status.lock().unwrap() = "Sending data to the server...".to_string();
+                let folder_name = self.preview_folder_name();
+                let folder_name_for_send = folder_name.clone();
 
-                let status_for_send = self.status.clone();
-                let ctx_for_send = ctx.clone();
+                ui.label(format!("Folder name: {folder_name}"));
 
-                conn.set_path(zip_path.clone());
-                conn.set_target(format!("/home/jellyfin/landing/{}", &folder_name_for_send));
-                let sending = std::thread::spawn(move || {
-                    let rt = tokio::runtime::Runtime::new().unwrap();
-                    let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                        rt.block_on(async move { networking::send_data(conn).await });
+                // collect validation problems
+                let errors = self.validate();
+                for err in &errors {
+                    ui.colored_label(egui::Color32::RED, format!("⚠ {err}"));
+                }
 
-                    let mut s = status_for_send.lock().unwrap();
-                    *s = match result {
-                        Ok(_) => "Done sending data".to_string(),
-                        Err(e) => format!("Error sending data: {e}"),
-                    };
-                    ctx_for_send.request_repaint();
-                });
-                //sending.join().unwrap();
-            }
-            ui.separator();
-            ui.label(format!("Status: {}", self.status.lock().unwrap()));
+                ui.separator();
+
+                let can_start = errors.is_empty() && !busy;
+                if ui
+                    .add_enabled(can_start, egui::Button::new("Start Rip"))
+                    .clicked()
+                {
+                    *self.status.lock().unwrap() = AppState::Ripping;
+
+                    let folder_name_for_ripping = folder_name.clone();
+                    let status = self.status.clone();
+                    let output = self.output_path.clone();
+                    let ctx = ctx.clone();
+
+                    let _ = std::thread::spawn(move || {
+                        let rt = tokio::runtime::Runtime::new().unwrap();
+
+                        info!("Starting Ripping");
+                        let result = rt.block_on(mkv::make_mkv(&folder_name_for_ripping, &output));
+
+                        match result {
+                            Ok(_) => *status.lock().unwrap() = AppState::Zipping,
+                            Err(e) => {
+                                *status.lock().unwrap() =
+                                    AppState::Error(format!("Error during ripping: {e}"));
+                                return;
+                            }
+                        };
+
+                        info!("Ripping done!");
+                        ctx.request_repaint();
+
+                        info!("Starting zipping");
+                        let folder_name_for_zip = folder_name.clone();
+                        let result = rt.block_on(zip::zip_folder(folder_name_for_zip, output));
+
+                        let zip_path = match result {
+                            Ok(path) => {
+                                *status.lock().unwrap() = AppState::Sending;
+                                path
+                            }
+                            Err(e) => {
+                                *status.lock().unwrap() =
+                                    AppState::Error(format!("Error during zipping: {e})"));
+                                return;
+                            }
+                        };
+                        ctx.request_repaint();
+                        info!("Zipping done!");
+
+                        info!("Starting Sending!");
+                        conn.set_path(zip_path);
+                        conn.set_target(format!(
+                            "/home/jellyfin/landing/{}",
+                            &folder_name_for_send
+                        ));
+                        let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
+                            rt.block_on(async move { networking::send_data(conn).await });
+
+                        match result {
+                            Ok(_) => *status.lock().unwrap() = AppState::Done,
+                            Err(e) => {
+                                *status.lock().unwrap() =
+                                    AppState::Error(format!("Error during send: {e}"));
+                                return;
+                            }
+                        };
+                        info!("Sending done!");
+                        info!("Ripping Prozess finished successfully!");
+                        ctx.request_repaint();
+                    });
+                }
+                if busy {
+                    ui.spinner();
+                }
+                ui.separator();
+                ui.label(format!("Status: {}", self.status.lock().unwrap()));
+            });
         });
     }
 }
@@ -197,5 +207,34 @@ impl App {
         }
 
         errors
+    }
+}
+
+#[derive(Debug)]
+enum AppState {
+    Idle,
+    Ripping,
+    Zipping,
+    Sending,
+    Done,
+    Error(String),
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        AppState::Idle
+    }
+}
+
+impl Display for AppState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AppState::Idle => write!(f, "Idle"),
+            AppState::Ripping => write!(f, "Ripping DvD"),
+            AppState::Zipping => write!(f, "Zipping up files"),
+            AppState::Sending => write!(f, "Sending data to remote"),
+            AppState::Done => write!(f, "Done archiving data"),
+            AppState::Error(msg) => write!(f, "Error Occured: {msg}"),
+        }
     }
 }

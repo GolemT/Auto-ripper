@@ -87,7 +87,7 @@ impl eframe::App for App {
             {
                 *self.status.lock().unwrap() = "Ripping...".to_string();
 
-                let folder_name = folder_name.clone();
+                let folder_name_for_ripping = folder_name.clone();
                 let output = self.output_path.clone();
 
                 let status_for_rip = self.status.clone();
@@ -95,7 +95,7 @@ impl eframe::App for App {
 
                 let ripping = std::thread::spawn(move || {
                     let rt = tokio::runtime::Runtime::new().unwrap();
-                    let result = rt.block_on(mkv::make_mkv(&folder_name, &output));
+                    let result = rt.block_on(mkv::make_mkv(&folder_name_for_ripping, &output));
 
                     let mut s = status_for_rip.lock().unwrap();
                     *s = match result {

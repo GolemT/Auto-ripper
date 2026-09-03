@@ -7,9 +7,9 @@ edition = "2024"
 env_file = "0.1.3"
 russh = { version = "0.63", default-features = false, features = ["ring"] }
 russh-sftp = "2"
-shared = { path="../shared"}
+shared = { path = "../shared" }
 anyhow = "1.0.104"
 tokio = { version = "1.53.1", features = ["full"] }
-eframe = "0.36.1"
+eframe = "0.29"
 zip = "8.6.0"
 zip-extensions = "0.14.0"

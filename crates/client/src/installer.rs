@@ -1,7 +1,9 @@
 use anyhow::anyhow;
+use log::{error, info};
 use std::process::Command;
 
 pub fn setup() -> Result<(), anyhow::Error> {
+    info!("Starting with Setup");
     install_dependencies()?;
     Ok(())
 }
@@ -9,26 +11,28 @@ pub fn setup() -> Result<(), anyhow::Error> {
 #[cfg(target_os = "linux")]
 fn install_dependencies() -> Result<(), anyhow::Error> {
     if is_tailscale_installed() {
-        println!("Tailscale already installed, skipping");
+        info!("Tailscale already installed, skipping");
     } else {
         // `.status()` instead of `.output()`: the real install.sh calls `sudo`
         // internally, which needs a real TTY to prompt for a password. `.output()`
         // pipes stdio and sudo can't ask for a password through a pipe.
-        let tailscale_status = Command::new("sh")
+        let tailscale_output = Command::new("sh")
             .arg("-c")
             .arg("curl -fsSL https://tailscale.com/install.sh | sh")
-            .status()?;
+            .output()?;
 
-        if !tailscale_status.success() {
+        if !tailscale_output.status.success() {
+            let stderr = String::from_utf8_lossy(&tailscale_output.stderr);
+            error!("Error Installing tailscale: {stderr}");
             return Err(anyhow!(
                 "Error installing tailscale (exit code {:?})",
-                tailscale_status.code()
+                stderr
             ));
         }
     }
 
     if is_makemkv_installed() {
-        println!("MakeMKV already installed, skipping");
+        info!("MakeMKV already installed, skipping");
     } else {
         // --user: installs without needing root/polkit elevation at all.
         let make_mkv_output = Command::new("flatpak")
@@ -37,6 +41,7 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 
         if !make_mkv_output.status.success() {
             let stderr = String::from_utf8_lossy(&make_mkv_output.stderr);
+            error!("Error installing makeMKV: {stderr}");
             return Err(anyhow!("Error installing makeMKV: {stderr}"));
         }
     }
@@ -70,7 +75,7 @@ fn is_makemkv_installed() -> bool {
 #[cfg(target_os = "windows")]
 fn install_dependencies() -> Result<(), anyhow::Error> {
     if is_tailscale_installed() {
-        println!("Tailscale already installed, skipping");
+        info!("Tailscale already installed, skipping");
     } else {
         let tailscale_output = Command::new("winget")
             .args(["install", "-e", "--id", "Tailscale.Tailscale"])
@@ -78,12 +83,13 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 
         if !tailscale_output.status.success() {
             let stderr = String::from_utf8_lossy(&tailscale_output.stderr);
+            error!("Error Installing tailscale: {stderr}");
             return Err(anyhow!("Error installing tailscale: {stderr}"));
         }
     }
 
     if is_makemkv_installed() {
-        println!("MakeMKV already installed, skipping");
+        info!("MakeMKV already installed, skipping");
     } else {
         let make_mkv_output = Command::new("winget")
             .args(["install", "--id", "GuinpinSoft.MakeMKV", "-e"])
@@ -91,6 +97,7 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 
         if !make_mkv_output.status.success() {
             let stderr = String::from_utf8_lossy(&make_mkv_output.stderr);
+            error!("Error installing makeMKV: {stderr}");
             return Err(anyhow!("Error installing makeMKV: {stderr}"));
         }
     }

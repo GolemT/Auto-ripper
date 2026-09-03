@@ -1,35 +1,40 @@
-use env_file;
 use russh::client;
 use russh::client::AuthResult;
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
-use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::Arc;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+// Baked into the binary at compile time from the build environment — never read
+// from a file or looked up at runtime. Set ADDRESS/PASSWORD/TS_KEY before `cargo build`.
+const ADDRESS: &str = env!("ADDRESS");
+const PASSWORD: &str = env!("PASSWORD");
+const TS_KEY: &str = env!("TS_KEY");
 
 pub struct Connection {
     addr: String,
     tcp_port: String,
     password: String,
     user: String,
-    path: String,
+    path: PathBuf,
     target: String,
 }
 
 impl Connection {
     pub fn new() -> Connection {
         Connection {
-            addr: env_file::read("ADDRESS").unwrap_or("default_key".to_string()),
-            password: env_file::read("PASSWORD").unwrap_or("default_key".to_string()),
+            addr: ADDRESS.to_string(),
+            password: PASSWORD.to_string(),
             user: "tech".to_string(),
             tcp_port: "22".to_string(),
             target: "".to_string(),
-            path: "".to_string(),
+            path: PathBuf::new(),
         }
     }
-    pub fn set_path(&mut self, path: String) {
+    pub fn set_path(&mut self, path: PathBuf) {
         self.path = path;
     }
     pub fn set_target(&mut self, target: String) {
@@ -58,10 +63,9 @@ pub fn start_connection_tailscale() -> Output {
 }
 
 pub fn auth_connection_tailscale() -> Output {
-    let auth_key = env_file::read("TS_AUTH_KEY").unwrap_or("default_key".to_string());
     Command::new("tailscale")
         .arg("login")
-        .arg(format!("--auth-key={}", auth_key))
+        .arg(format!("--auth-key={}", TS_KEY))
         .output()
         .expect("failed to execute process")
 }

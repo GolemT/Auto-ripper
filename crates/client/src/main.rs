@@ -4,9 +4,18 @@ use std::sync::{Arc, Mutex};
 mod installer;
 mod mkv;
 mod networking;
+mod zip;
+
+use networking::Connection;
 
 fn main() -> eframe::Result<()> {
+    let landing_folder = "/home/jellyfin/landing/";
+    let source_folder = "~/Videos/staging/";
+
     installer::setup().expect("setup failed");
+    networking::start_connection_tailscale();
+    networking::auth_connection_tailscale();
+
     eframe::run_native(
         "Movie Ripper",
         eframe::NativeOptions::default(),
@@ -29,7 +38,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Movie Ripper");
             ui.separator();
-
+            let mut conn = Connection::new();
             egui::Grid::new("input_grid")
                 .num_columns(2)
                 .spacing([10.0, 8.0])
@@ -59,6 +68,8 @@ impl eframe::App for App {
             ui.separator();
 
             let folder_name = self.preview_folder_name();
+            let folder_name_for_send = folder_name.clone();
+
             ui.label(format!("Folder name: {folder_name}"));
 
             // collect validation problems
@@ -78,22 +89,75 @@ impl eframe::App for App {
 
                 let folder_name = folder_name.clone();
                 let output = self.output_path.clone();
-                let status = self.status.clone();
-                let ctx = ctx.clone();
 
-                std::thread::spawn(move || {
+                let status_for_rip = self.status.clone();
+                let ctx_for_rip = ctx.clone();
+
+                let ripping = std::thread::spawn(move || {
                     let rt = tokio::runtime::Runtime::new().unwrap();
                     let result = rt.block_on(mkv::make_mkv(&folder_name, &output));
 
-                    let mut s = status.lock().unwrap();
+                    let mut s = status_for_rip.lock().unwrap();
                     *s = match result {
                         Ok(_) => "Done".to_string(),
                         Err(e) => format!("Error: {e}"),
                     };
-                    ctx.request_repaint();
+                    ctx_for_rip.request_repaint();
                 });
-            }
 
+                ripping.join().unwrap();
+                *self.status.lock().unwrap() = "Zipping...".to_string();
+
+                let status_for_zip = self.status.clone();
+                let ctx_for_zip = ctx.clone();
+                let output_for_zip = self.output_path.clone();
+                let folder_name_for_zip = folder_name.clone();
+
+                let zipping = std::thread::spawn(move || {
+                    let rt = tokio::runtime::Runtime::new().unwrap();
+                    let result = rt.block_on(zip::zip_folder(folder_name_for_zip, output_for_zip));
+
+                    let mut s = status_for_zip.lock().unwrap();
+                    let zip_path = match result {
+                        Ok(path) => {
+                            *s = "Zipped".to_string();
+                            Some(path)
+                        }
+                        Err(e) => {
+                            *s = format!("Error zipping: {e}");
+                            None
+                        }
+                    };
+                    ctx_for_zip.request_repaint();
+                    zip_path
+                });
+
+                let zip_path = match zipping.join().unwrap() {
+                    Some(path) => path,
+                    None => return, // zipping failed — bail before sending, status already set
+                };
+
+                *self.status.lock().unwrap() = "Sending data to the server...".to_string();
+
+                let status_for_send = self.status.clone();
+                let ctx_for_send = ctx.clone();
+
+                conn.set_path(zip_path.clone());
+                conn.set_target(format!("/home/jellyfin/landing/{}", &folder_name_for_send));
+                let sending = std::thread::spawn(move || {
+                    let rt = tokio::runtime::Runtime::new().unwrap();
+                    let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
+                        rt.block_on(async move { networking::send_data(conn).await });
+
+                    let mut s = status_for_send.lock().unwrap();
+                    *s = match result {
+                        Ok(_) => "Done sending data".to_string(),
+                        Err(e) => format!("Error sending data: {e}"),
+                    };
+                    ctx_for_send.request_repaint();
+                });
+                //sending.join().unwrap();
+            }
             ui.separator();
             ui.label(format!("Status: {}", self.status.lock().unwrap()));
         });

@@ -3,6 +3,7 @@ use russh::client;
 use russh::client::AuthResult;
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::Arc;
 use tokio::fs::File;
@@ -13,7 +14,7 @@ pub struct Connection {
     tcp_port: String,
     password: String,
     user: String,
-    path: String,
+    path: PathBuf,
     target: String,
 }
 
@@ -25,10 +26,10 @@ impl Connection {
             user: "tech".to_string(),
             tcp_port: "22".to_string(),
             target: "".to_string(),
-            path: "".to_string(),
+            path: PathBuf::new(),
         }
     }
-    pub fn set_path(&mut self, path: String) {
+    pub fn set_path(&mut self, path: PathBuf) {
         self.path = path;
     }
     pub fn set_target(&mut self, target: String) {

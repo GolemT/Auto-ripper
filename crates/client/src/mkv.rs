@@ -1,13 +1,15 @@
 use anyhow::anyhow;
 use log::{debug, error, info};
 use std::fs::create_dir;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::Ok;
 
-pub async fn make_mkv(folder_name: &String) -> Result<(), anyhow::Error> {
+pub async fn make_mkv(folder_path: &PathBuf) -> Result<(), anyhow::Error> {
     info!("Creating mkv files");
-    let output = get_command(folder_name)?.output()?;
+    let output = get_command(folder_path)?.output()?;
 
     info!("makeMKV ran, checking results");
     match output.status.success() {
@@ -26,37 +28,29 @@ pub async fn make_mkv(folder_name: &String) -> Result<(), anyhow::Error> {
 
 // Get the mkv creation command based on the target os. Needed since we get different install methods
 #[cfg(target_os = "linux")]
-fn get_command(folder_name: &String) -> Result<Command, anyhow::Error> {
-    let Some(home_dir) = std::env::home_dir() else {
-        return Err(anyhow!("Couldnt find Home directory"));
-    };
-    let output_path = home_dir.join("Videos").join("staging").join(folder_name);
-    create_dir(&output_path)?;
+fn get_command(folder_name: &PathBuf) -> Result<Command, anyhow::Error> {
+    create_dir(&folder_name)?;
     let mut cmd = Command::new("flatpak");
     // binary
     cmd.args(["run", "--command=makemkvcon", "com.makemkv.MakeMKV"]);
     // actual arguments
     cmd.args(["-r", "mkv", "disc:0", "all"]);
-    cmd.arg(output_path);
+    cmd.arg(folder_name);
     Ok(cmd)
 }
 
 #[cfg(target_os = "windows")]
-fn get_command(folder_name: &String) -> Result<Command, anyhow::Error> {
+fn get_command(folder_name: &PathBuf) -> Result<Command, anyhow::Error> {
     const MAKEMKV_PATH: &str = r"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe";
     if !std::path::Path::new(MAKEMKV_PATH).exists() {
         return Err(anyhow!(
             "MakeMKV not found at {MAKEMKV_PATH} — is it installed?"
         ));
     }
-    let Some(home_dir) = std::env::home_dir() else {
-        return Err(anyhow!("Couldnt find Home directory"));
-    };
-    let output_path = home_dir.join("Videos").join("staging").join(folder_name);
-    create_dir(&output_path)?;
+    create_dir(&folder_name)?;
     let mut cmd = Command::new(MAKEMKV_PATH);
     // actual arguments
     cmd.args(["-r", "mkv", "disc:0", "all"]);
-    cmd.arg(output_path);
+    cmd.arg(folder_name);
     Ok(cmd)
 }

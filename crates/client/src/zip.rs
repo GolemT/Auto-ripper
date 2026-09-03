@@ -5,9 +5,9 @@ use zip_extensions::zip_writer_extensions::ZipWriterExtensions;
 
 pub async fn zip_folder(
     folder_name: String,
-    archive_path: String,
-) -> Result<String, Box<dyn std::error::Error>> {
-    let file_path = format!("{}{}.zip", &archive_path, folder_name);
+    archive_path: PathBuf,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let file_path = archive_path.join(format!("{}.zip", folder_name));
     let file = File::create(&file_path)?;
     let mut zip = ZipWriter::new(file);
     let mut path = PathBuf::new();

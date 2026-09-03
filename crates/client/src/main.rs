@@ -1,7 +1,9 @@
 use eframe::egui;
 use log::{error, info};
-use shared::ContentType;
+use shared::ContentType::{self, Movie};
 use std::fmt::Display;
+use std::fs::create_dir;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 mod installer;
@@ -15,7 +17,12 @@ use networking::Connection;
 use crate::logger::initialize_logging;
 
 fn main() -> eframe::Result<()> {
-    initialize_logging().expect("Logging initialisation errored");
+    let home_dir = std::env::home_dir().expect("Couldnt find Home directory");
+    let output_path = home_dir.join("Videos").join("staging");
+    if !output_path.exists() {
+        create_dir(&output_path).expect("Failed to create staging directory");
+    }
+    initialize_logging(&output_path).expect("Logging initialisation errored");
     installer::setup().expect("setup failed");
     networking::start_connection_tailscale();
     networking::auth_connection_tailscale();
@@ -23,7 +30,16 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Movie Ripper",
         eframe::NativeOptions::default(),
-        Box::new(|_cc| Ok(Box::new(App::default()))),
+        Box::new(|_cc| {
+            Ok(Box::new(App {
+                title: String::from(""),
+                release_year: String::from(""),
+                content_type: Movie,
+                disk: String::from(""),
+                output_path: output_path,
+                status: Arc::new(Mutex::new(AppState::Idle)),
+            }))
+        }),
     )
 }
 
@@ -33,7 +49,7 @@ struct App {
     release_year: String,
     content_type: ContentType,
     disk: String,
-    output_path: String,
+    output_path: PathBuf,
     status: Arc<Mutex<AppState>>,
 }
 
@@ -112,7 +128,8 @@ impl eframe::App for App {
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
                         info!("Starting Ripping");
-                        let result = rt.block_on(mkv::make_mkv(&folder_name_for_ripping));
+                        let result =
+                            rt.block_on(mkv::make_mkv(&output.join(folder_name_for_ripping)));
 
                         match result {
                             Ok(_) => *status.lock().unwrap() = AppState::Zipping,

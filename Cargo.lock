@@ -808,7 +808,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "eframe",
- "env_file",
  "log",
  "russh",
  "russh-sftp",
@@ -1462,12 +1461,6 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "env_file"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "068f4b60e8e9671df02c3ac6b572398e526565f2f16428e193c55ecd7380433a"
 
 [[package]]
 name = "epaint"

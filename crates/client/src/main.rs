@@ -38,12 +38,12 @@ fn main() -> eframe::Result<()> {
                 disk: String::from(""),
                 output_path: output_path,
                 status: Arc::new(Mutex::new(AppState::Idle)),
+                worker: None,
             }))
         }),
     )
 }
 
-#[derive(Default)]
 struct App {
     title: String,
     release_year: String,
@@ -51,10 +51,21 @@ struct App {
     disk: String,
     output_path: PathBuf,
     status: Arc<Mutex<AppState>>,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.worker.as_ref().is_some_and(|h| h.is_finished()) {
+            // unwrap: we just confirmed `worker` is `Some` above
+            if let Err(panic_payload) = self.worker.take().unwrap().join() {
+                let msg = panic_message(&panic_payload);
+                error!("Worker thread panicked: {msg}");
+                *self.status.lock().unwrap() =
+                    AppState::Error(format!("Ripping process crashed: {msg}"));
+            }
+        }
+
         egui::CentralPanel::default().show(ctx, |ui| {
             let busy = matches!(
                 *self.status.lock().unwrap(),
@@ -65,7 +76,6 @@ impl eframe::App for App {
             }
             ui.heading("Movie Ripper");
             ui.separator();
-            let mut conn = Connection::new();
             ui.add_enabled_ui(!busy, |ui| {
                 egui::Grid::new("input_grid")
                     .num_columns(2)
@@ -123,8 +133,9 @@ impl eframe::App for App {
                     let status = self.status.clone();
                     let output = self.output_path.clone();
                     let ctx = ctx.clone();
+                    let mut conn = Connection::new();
 
-                    let _ = std::thread::spawn(move || {
+                    self.worker = Some(std::thread::spawn(move || {
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
                         info!("Starting Ripping");
@@ -184,7 +195,7 @@ impl eframe::App for App {
                         info!("Sending done!");
                         info!("Ripping Prozess finished successfully!");
                         ctx.request_repaint();
-                    });
+                    }));
                 }
                 if busy {
                     ui.spinner();
@@ -232,7 +243,16 @@ impl App {
     }
 }
 
-#[derive(Debug)]
+fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        s.to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unknown panic".to_string()
+    }
+}
+
 enum AppState {
     Idle,
     Ripping,
@@ -240,12 +260,6 @@ enum AppState {
     Sending,
     Done,
     Error(String),
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        AppState::Idle
-    }
 }
 
 impl Display for AppState {

@@ -1,7 +1,6 @@
 use anyhow::anyhow;
 use log::{debug, error, info};
 use std::fs::create_dir;
-#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 use std::process::Command;
 

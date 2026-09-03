@@ -3,7 +3,6 @@ use russh::client;
 use russh::client::AuthResult;
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
-use std::io::{Read, Write};
 use std::process::{Command, Output};
 use std::sync::Arc;
 use tokio::fs::File;

@@ -1,20 +1,24 @@
 use anyhow::anyhow;
+use log::{debug, error, info};
 use std::fs::create_dir;
 use std::process::Command;
 
 use anyhow::Ok;
 
-pub async fn make_mkv(folder_name: &String, output: &String) -> Result<(), anyhow::Error> {
-    println!("Creating mkv files");
+pub async fn make_mkv(folder_name: &String) -> Result<(), anyhow::Error> {
+    info!("Creating mkv files");
     let output = get_command(folder_name)?.output()?;
 
-    println!("makeMKV ran, checking results");
+    info!("makeMKV ran, checking results");
     match output.status.success() {
-        true => return Ok(()),
+        true => {
+            debug!("makeMKV was successfull");
+            return Ok(());
+        }
         false => {
             // for some reason makemkv only uses stdout
             let stdout = String::from_utf8_lossy(&output.stdout);
-            eprintln!("makeMKV ran into an error");
+            error!("makeMKV ran into an error: {stdout}");
             return Err(anyhow!("makemkvcon failed: {stdout}"));
         }
     }

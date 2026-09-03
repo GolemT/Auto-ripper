@@ -1,19 +1,21 @@
 use eframe::egui;
-use log::info;
+use log::{error, info};
 use shared::ContentType;
 use std::fmt::Display;
 use std::sync::{Arc, Mutex};
+
 mod installer;
+mod logger;
 mod mkv;
 mod networking;
 mod zip;
 
 use networking::Connection;
 
-fn main() -> eframe::Result<()> {
-    let landing_folder = "/home/jellyfin/landing/";
-    let source_folder = "~/Videos/staging/";
+use crate::logger::initialize_logging;
 
+fn main() -> eframe::Result<()> {
+    initialize_logging().expect("Logging initialisation errored");
     installer::setup().expect("setup failed");
     networking::start_connection_tailscale();
     networking::auth_connection_tailscale();
@@ -110,13 +112,14 @@ impl eframe::App for App {
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
                         info!("Starting Ripping");
-                        let result = rt.block_on(mkv::make_mkv(&folder_name_for_ripping, &output));
+                        let result = rt.block_on(mkv::make_mkv(&folder_name_for_ripping));
 
                         match result {
                             Ok(_) => *status.lock().unwrap() = AppState::Zipping,
                             Err(e) => {
                                 *status.lock().unwrap() =
                                     AppState::Error(format!("Error during ripping: {e}"));
+                                error!("{e}");
                                 return;
                             }
                         };
@@ -136,6 +139,7 @@ impl eframe::App for App {
                             Err(e) => {
                                 *status.lock().unwrap() =
                                     AppState::Error(format!("Error during zipping: {e})"));
+                                error!("{e}");
                                 return;
                             }
                         };
@@ -156,6 +160,7 @@ impl eframe::App for App {
                             Err(e) => {
                                 *status.lock().unwrap() =
                                     AppState::Error(format!("Error during send: {e}"));
+                                error!("{e}");
                                 return;
                             }
                         };

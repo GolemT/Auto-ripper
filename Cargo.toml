@@ -4,3 +4,9 @@ members = ["crates/client", "crates/server", "crates/shared",]
 
 [workspace.dependencies]
 
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

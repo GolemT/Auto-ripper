@@ -8,10 +8,10 @@ russh = { version = "0.63", default-features = false, features = ["ring"] }
 russh-sftp = "2"
 shared = { path = "../shared" }
 anyhow = "1.0.104"
-tokio = { version = "1.53.1", features = ["full"] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "fs", "io-util"] }
 eframe = "0.29"
-zip = "8.6.0"
-zip-extensions = "0.14.0"
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip-extensions = { version = "0.14.0", default-features = false }
 log = "0.4.34"
 simplelog = "0.12.2"
 time = "0.3.55"

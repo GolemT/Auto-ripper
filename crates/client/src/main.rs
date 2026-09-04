@@ -112,8 +112,9 @@ impl eframe::App for App {
                         ui.end_row();
 
                         if self.content_type == ContentType::Show {
-                            ui.label("Disk:");
+                            ui.label("Season:");
                             ui.text_edit_singleline(&mut self.season);
+                            ui.end_row();
                             ui.label("Disk:");
                             ui.text_edit_singleline(&mut self.disk);
                             ui.end_row();

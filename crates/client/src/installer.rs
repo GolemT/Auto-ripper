@@ -77,12 +77,21 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
     if is_tailscale_installed() {
         info!("Tailscale already installed, skipping");
     } else {
-        let msi_bytes = reqwest::blocking::get(
-            "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi",
-        )?
-        .bytes()?;
         let msi_path = std::env::temp_dir().join("tailscale-setup.msi");
-        std::fs::write(&msi_path, &msi_bytes)?;
+        let download_status = Command::new("powershell")
+            .args([
+                "-Command",
+                &format!(
+                    "Invoke-WebRequest -Uri 'https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi' -OutFile '{}'",
+                    msi_path.display()
+                ),
+            ])
+            .status()?;
+
+        if !download_status.success() {
+            error!("{download_status}");
+            return Err(anyhow!("Tailscale download failed"));
+        }
 
         let status = Command::new("powershell")
                 .args([

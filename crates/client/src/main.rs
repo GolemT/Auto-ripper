@@ -110,7 +110,6 @@ impl eframe::App for App {
                 ui.separator();
 
                 let folder_name = self.preview_folder_name();
-                let folder_name_for_send = folder_name.clone();
 
                 ui.label(format!("Folder name: {folder_name}"));
 
@@ -175,11 +174,13 @@ impl eframe::App for App {
                         info!("Zipping done!");
 
                         info!("Starting Sending!");
+                        let remote_filename = zip_path
+                            .file_name()
+                            .expect("zip archive always has a file name")
+                            .to_string_lossy()
+                            .into_owned();
                         conn.set_path(zip_path);
-                        conn.set_target(format!(
-                            "/home/jellyfin/landing/{}",
-                            &folder_name_for_send
-                        ));
+                        conn.set_target(format!("/home/jellyfin/landing/{remote_filename}"));
                         let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
                             rt.block_on(async move { networking::send_data(conn).await });
 

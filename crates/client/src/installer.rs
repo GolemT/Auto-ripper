@@ -77,15 +77,29 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
     if is_tailscale_installed() {
         info!("Tailscale already installed, skipping");
     } else {
-        let tailscale_output = Command::new("winget")
-            .args(["install", "-e", "--id", "Tailscale.Tailscale"])
-            .output()?;
+        let msi_bytes = reqwest::blocking::get(
+            "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi",
+        )?
+        .bytes()?;
+        let msi_path = std::env::temp_dir().join("tailscale-setup.msi");
+        std::fs::write(&msi_path, &msi_bytes)?;
 
-        if !tailscale_output.status.success() {
-            let stderr = String::from_utf8_lossy(&tailscale_output.stderr);
-            error!("Error Installing tailscale: {stderr}");
-            return Err(anyhow!("Error installing tailscale: {stderr}"));
+        let status = Command::new("powershell")
+                .args([
+                    "-Command",
+                    &format!(
+                        "Start-Process msiexec.exe -ArgumentList '/i \"{}\" /quiet /norestart' -Verb RunAs -Wait",
+                        msi_path.display()
+                    ),
+                ])
+                .status()?;
+
+        if !status.success() {
+            error!("{status}");
+            return Err(anyhow!("Tailscale install failed"));
         }
+
+        let _ = std::fs::remove_file(&msi_path);
     }
 
     if is_makemkv_installed() {

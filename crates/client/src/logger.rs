@@ -1,4 +1,3 @@
-use anyhow::Ok;
 use log::LevelFilter;
 use simplelog::{
     ColorChoice::Auto, CombinedLogger, ConfigBuilder, TermLogger, TerminalMode::Mixed, WriteLogger,

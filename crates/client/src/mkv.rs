@@ -8,7 +8,9 @@ use anyhow::Ok;
 
 pub async fn make_mkv(folder_path: &PathBuf) -> Result<(), anyhow::Error> {
     info!("Creating mkv files");
-    let output = get_command(folder_path)?.output()?;
+    let mut cmd = get_command(folder_path)?;
+    debug!("Running: {cmd:?}");
+    let output = cmd.output()?;
 
     info!("makeMKV ran, checking results");
     match output.status.success() {
@@ -29,6 +31,7 @@ pub async fn make_mkv(folder_path: &PathBuf) -> Result<(), anyhow::Error> {
 #[cfg(target_os = "linux")]
 fn get_command(folder_name: &PathBuf) -> Result<Command, anyhow::Error> {
     create_dir(&folder_name)?;
+    debug!("Created staging directory: {}", folder_name.display());
     let mut cmd = Command::new("flatpak");
     // binary
     cmd.args(["run", "--command=makemkvcon", "com.makemkv.MakeMKV"]);
@@ -47,6 +50,7 @@ fn get_command(folder_name: &PathBuf) -> Result<Command, anyhow::Error> {
         ));
     }
     create_dir(&folder_name)?;
+    debug!("Created staging directory: {}", folder_name.display());
     let mut cmd = Command::new(MAKEMKV_PATH);
     // actual arguments
     cmd.args(["-r", "mkv", "disc:0", "all"]);

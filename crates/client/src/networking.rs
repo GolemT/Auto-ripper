@@ -63,15 +63,7 @@ impl client::Handler for ClientHandler {
 // one call rather than a separate `up` followed by `login --auth-key=...`.
 pub fn start_connection_tailscale() -> Result<(), anyhow::Error> {
     info!("Starting connection to tailscale");
-    let output = Command::new("tailscale")
-        .arg("up")
-        .arg(format!("--auth-key={}", TS_KEY))
-        .output()?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("tailscale up failed: {stderr}");
-    }
-    Ok(())
+    run_tailscale(&["up", &format!("--auth-key={}", TS_KEY)])
 }
 
 pub fn ping_connection_tailscale(conn: Connection) -> Output {
@@ -83,10 +75,48 @@ pub fn ping_connection_tailscale(conn: Connection) -> Output {
 
 pub fn stop_connection_tailscale() -> Result<(), anyhow::Error> {
     info!("Disconnecting from tailscale");
-    let output = Command::new("tailscale").arg("down").output()?;
+    run_tailscale(&["down"])
+}
+
+// On Linux, `installer::grant_tailscale_operator` grants this user permanent
+// control of the daemon at setup time, so plain `tailscale` calls work here
+// with no elevation.
+#[cfg(target_os = "linux")]
+fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
+    let output = Command::new("tailscale").args(args).output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("tailscale down failed: {stderr}");
+        anyhow::bail!("tailscale {} failed: {stderr}", args.join(" "));
+    }
+    Ok(())
+}
+
+// Windows has no equivalent to Linux's operator grant — there's no way to
+// give a non-admin user permanent control of the service (open feature
+// request since 2021: github.com/tailscale/tailscale/issues/2791), so every
+// `tailscale up`/`down` call needs to run elevated. We elevate only this one
+// subprocess, not the whole app, via `Start-Process -Verb RunAs`, which
+// raises a UAC prompt each call. `-PassThru` + `exit $p.ExitCode` makes
+// powershell's own exit code mirror tailscale.exe's — `-Wait` alone only
+// confirms Start-Process launched it, not whether it succeeded.
+#[cfg(target_os = "windows")]
+fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
+    let arg_list = args
+        .iter()
+        .map(|a| format!("'{a}'"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let status = Command::new("powershell")
+        .args([
+            "-Command",
+            &format!(
+                "$p = Start-Process tailscale.exe -ArgumentList {arg_list} -Verb RunAs -Wait -PassThru; exit $p.ExitCode"
+            ),
+        ])
+        .status()?;
+
+    if !status.success() {
+        anyhow::bail!("tailscale {} failed: {status}", args.join(" "));
     }
     Ok(())
 }

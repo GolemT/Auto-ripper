@@ -1,3 +1,5 @@
+#![windows_subsystem = "windows"]
+
 use eframe::egui;
 use log::{error, info};
 use shared::ContentType::{self, Movie};
@@ -24,10 +26,11 @@ fn main() -> eframe::Result<()> {
     }
     initialize_logging(&output_path).expect("Logging initialisation errored");
     installer::setup().expect("setup failed");
-    networking::start_connection_tailscale();
-    networking::auth_connection_tailscale();
+    networking::start_connection_tailscale().expect("tailscale connection failed");
 
-    eframe::run_native(
+    info!("Setup and networking completed");
+
+    let run_result = eframe::run_native(
         "Movie Ripper",
         eframe::NativeOptions::default(),
         Box::new(|_cc| {
@@ -41,7 +44,13 @@ fn main() -> eframe::Result<()> {
                 worker: None,
             }))
         }),
-    )
+    );
+
+    if let Err(e) = networking::stop_connection_tailscale() {
+        error!("Failed to disconnect tailscale: {e}");
+    }
+
+    run_result
 }
 
 struct App {

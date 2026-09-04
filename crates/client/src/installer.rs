@@ -1,4 +1,6 @@
 use anyhow::anyhow;
+#[cfg(target_os = "windows")]
+use log::debug;
 use log::{error, info};
 use std::process::Command;
 
@@ -16,25 +18,25 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
         // `.status()` instead of `.output()`: the real install.sh calls `sudo`
         // internally, which needs a real TTY to prompt for a password. `.output()`
         // pipes stdio and sudo can't ask for a password through a pipe.
-        let tailscale_output = Command::new("sh")
+        info!("Installing tailscale");
+        let tailscale_status = Command::new("sh")
             .arg("-c")
             .arg("curl -fsSL https://tailscale.com/install.sh | sh")
-            .output()?;
+            .status()?;
 
-        if !tailscale_output.status.success() {
-            let stderr = String::from_utf8_lossy(&tailscale_output.stderr);
-            error!("Error Installing tailscale: {stderr}");
-            return Err(anyhow!(
-                "Error installing tailscale (exit code {:?})",
-                stderr
-            ));
+        if !tailscale_status.success() {
+            error!("Error installing tailscale: {tailscale_status}");
+            return Err(anyhow!("Error installing tailscale ({tailscale_status})"));
         }
     }
+
+    grant_tailscale_operator()?;
 
     if is_makemkv_installed() {
         info!("MakeMKV already installed, skipping");
     } else {
         // --user: installs without needing root/polkit elevation at all.
+        info!("Installing MakeMKV");
         let make_mkv_output = Command::new("flatpak")
             .args(["install", "--user", "-y", "flathub", "com.makemkv.MakeMKV"])
             .output()?;
@@ -44,6 +46,28 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
             error!("Error installing makeMKV: {stderr}");
             return Err(anyhow!("Error installing makeMKV: {stderr}"));
         }
+    }
+
+    Ok(())
+}
+
+// `tailscale up`/`down` normally need root because the control socket is
+// root-owned. `set --operator=<user>` changes that once, permanently, so the
+// app can run tailscale commands as the normal user afterwards — no sudo at
+// runtime. Idempotent, so it's safe (and necessary) to call on every
+// setup() run, including for installs that predate this.
+#[cfg(target_os = "linux")]
+fn grant_tailscale_operator() -> Result<(), anyhow::Error> {
+    let user = std::env::var("USER").map_err(|_| anyhow!("USER environment variable not set"))?;
+    info!("Granting {user} tailscale operator permissions");
+    // `.status()`: needs a real TTY for sudo's password prompt.
+    let status = Command::new("sudo")
+        .args(["tailscale", "set", &format!("--operator={user}")])
+        .status()?;
+
+    if !status.success() {
+        error!("Failed to set tailscale operator: {status}");
+        return Err(anyhow!("Failed to grant tailscale operator permissions"));
     }
 
     Ok(())
@@ -78,6 +102,7 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
         info!("Tailscale already installed, skipping");
     } else {
         let msi_path = std::env::temp_dir().join("tailscale-setup.msi");
+        info!("Downloading tailscale installer to {}", msi_path.display());
         let download_status = Command::new("powershell")
             .args([
                 "-Command",
@@ -93,6 +118,7 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
             return Err(anyhow!("Tailscale download failed"));
         }
 
+        info!("Installing tailscale");
         let status = Command::new("powershell")
                 .args([
                     "-Command",
@@ -108,12 +134,14 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
             return Err(anyhow!("Tailscale install failed"));
         }
 
+        debug!("Cleaning up installer at {}", msi_path.display());
         let _ = std::fs::remove_file(&msi_path);
     }
 
     if is_makemkv_installed() {
         info!("MakeMKV already installed, skipping");
     } else {
+        info!("Installing MakeMKV");
         let make_mkv_output = Command::new("winget")
             .args(["install", "--id", "GuinpinSoft.MakeMKV", "-e"])
             .output()?;

@@ -1,3 +1,4 @@
+use log::{debug, info};
 use std::path::PathBuf;
 use zip::write::SimpleFileOptions;
 use zip_extensions::zip_writer::zip_create_from_directory_with_options;
@@ -11,8 +12,10 @@ pub async fn zip_folder(
     path.push(archive_path);
     path.push(folder_name);
 
+    info!("Zipping {} into {}", path.display(), file_path.display());
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     zip_create_from_directory_with_options(&file_path, &path, |_| options)?;
+    debug!("Archive written to {}", file_path.display());
 
     Ok(file_path)
 }

@@ -57,6 +57,7 @@ struct App {
     title: String,
     release_year: String,
     content_type: ContentType,
+    season: String,
     disk: String,
     output_path: PathBuf,
     status: Arc<Mutex<AppState>>,
@@ -110,6 +111,8 @@ impl eframe::App for App {
                         ui.end_row();
 
                         if self.content_type == ContentType::Show {
+                            ui.label("Disk:");
+                            ui.text_edit_singleline(&mut self.season);
                             ui.label("Disk:");
                             ui.text_edit_singleline(&mut self.disk);
                             ui.end_row();
@@ -224,8 +227,9 @@ impl App {
         match self.content_type {
             ContentType::Movie => format!("m_{slug}_{}", self.release_year.trim()),
             ContentType::Show => format!(
-                "s_{slug}_{}_Disk{}",
+                "s_{slug}_{}_S{}_Disk{}",
                 self.release_year.trim(),
+                self.season.trim(),
                 self.disk.trim()
             ),
         }

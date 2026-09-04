@@ -38,6 +38,7 @@ fn main() -> eframe::Result<()> {
                 title: String::from(""),
                 release_year: String::from(""),
                 content_type: Movie,
+                season: String::from(""),
                 disk: String::from(""),
                 output_path: output_path,
                 status: Arc::new(Mutex::new(AppState::Idle)),

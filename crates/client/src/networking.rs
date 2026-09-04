@@ -61,9 +61,35 @@ impl client::Handler for ClientHandler {
 // device that hangs forever with no way for the user to see the prompt.
 // Passing --auth-key makes it non-interactive, so up and auth must happen in
 // one call rather than a separate `up` followed by `login --auth-key=...`.
+#[cfg(target_os = "linux")]
+pub fn start_connection_tailscale() -> Result<(), anyhow::Error> {
+    info!("Starting connection to tailscale");
+    // `up` errors out instead of silently resetting prefs unless every
+    // non-default one — including the operator grant from setup — is
+    // restated on the command line, so --operator has to go here too.
+    let user = current_user()?;
+    run_tailscale(&[
+        "up",
+        &format!("--auth-key={}", TS_KEY),
+        &format!("--operator={user}"),
+    ])
+}
+
+#[cfg(target_os = "windows")]
 pub fn start_connection_tailscale() -> Result<(), anyhow::Error> {
     info!("Starting connection to tailscale");
     run_tailscale(&["up", &format!("--auth-key={}", TS_KEY)])
+}
+
+// Ask the OS, not `$USER` — that env var can be stale or overridden by shell
+// config and doesn't necessarily match who's actually running this.
+#[cfg(target_os = "linux")]
+fn current_user() -> Result<String, anyhow::Error> {
+    let whoami = Command::new("whoami").output()?;
+    if !whoami.status.success() {
+        anyhow::bail!("failed to determine current user");
+    }
+    Ok(String::from_utf8_lossy(&whoami.stdout).trim().to_string())
 }
 
 pub fn ping_connection_tailscale(conn: Connection) -> Output {

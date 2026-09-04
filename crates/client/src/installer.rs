@@ -58,7 +58,13 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 // setup() run, including for installs that predate this.
 #[cfg(target_os = "linux")]
 fn grant_tailscale_operator() -> Result<(), anyhow::Error> {
-    let user = std::env::var("USER").map_err(|_| anyhow!("USER environment variable not set"))?;
+    // Ask the OS, not `$USER` — that env var can be stale or overridden by
+    // shell config and doesn't necessarily match who's actually running this.
+    let whoami = Command::new("whoami").output()?;
+    if !whoami.status.success() {
+        return Err(anyhow!("Failed to determine current user"));
+    }
+    let user = String::from_utf8_lossy(&whoami.stdout).trim().to_string();
     info!("Granting {user} tailscale operator permissions");
     // `.status()`: needs a real TTY for sudo's password prompt.
     let status = Command::new("sudo")

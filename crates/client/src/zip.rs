@@ -13,7 +13,9 @@ pub async fn zip_folder(
     path.push(folder_name);
 
     info!("Zipping {} into {}", path.display(), file_path.display());
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
     zip_create_from_directory_with_options(&file_path, &path, |_| options)?;
     debug!("Archive written to {}", file_path.display());
 

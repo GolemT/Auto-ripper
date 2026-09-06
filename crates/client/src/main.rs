@@ -251,8 +251,13 @@ impl App {
             errors.push("Release year must be a number".to_string());
         }
 
-        if self.content_type == ContentType::Show && self.disk.trim().is_empty() {
-            errors.push("Disk is empty".to_string());
+        if self.content_type == ContentType::Show {
+            if self.season.trim().is_empty() {
+                errors.push("Season is empty".to_string());
+            }
+            if self.disk.trim().is_empty() {
+                errors.push("Disk is empty".to_string());
+            }
         }
 
         errors
@@ -282,9 +287,9 @@ impl Display for AppState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AppState::Idle => write!(f, "Idle"),
-            AppState::Ripping => write!(f, "Ripping DvD"),
-            AppState::Zipping => write!(f, "Zipping up files"),
-            AppState::Sending => write!(f, "Sending data to remote"),
+            AppState::Ripping => write!(f, "Step 1/3: Ripping DvD"),
+            AppState::Zipping => write!(f, "Step 2/3: Zipping up files"),
+            AppState::Sending => write!(f, "Step 3/3: Sending data to remote"),
             AppState::Done => write!(f, "Done archiving data"),
             AppState::Error(msg) => write!(f, "Error Occured: {msg}"),
         }

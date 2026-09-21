@@ -3872,6 +3872,14 @@ dependencies = [
 [[package]]
 name = "server"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "shared",
+ "simplelog",
+ "zip",
+ "zip-extensions",
+]
 
 [[package]]
 name = "sha1"

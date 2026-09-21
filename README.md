@@ -49,6 +49,26 @@ Two consequences for the server implementation:
   subscribing to live filesystem events, so archives uploaded while the
   daemon was down (or from a previous crash) aren't silently skipped forever.
 
+### Failure handling: the `unresolved` folder
+
+When a job fails anywhere in the `landing -> staging -> jellyfin` pipeline,
+its archive (`.zip` + `.meta`) is moved into an `unresolved` directory
+instead of being retried or left in place.
+
+- **No automatic retries.** A failure is treated as something that needs a
+  human look (bad metadata, a corrupt zip, ffmpeg choking on some codec,
+  etc.) rather than as transient, so the daemon won't keep re-attempting the
+  same archive on every restart or poll cycle.
+- **The move is the persisted "don't retry" state.** There's no separate
+  ignore-list to keep in sync with the filesystem or reload on startup — an
+  archive is either still queued (`landing`), in progress (`staging`),
+  delivered (the Jellyfin library), or parked in `unresolved`. No in-memory
+  state to lose on crash/restart.
+- **`unresolved` doubles as the failure inbox.** Checking it periodically
+  (nothing automated yet) is how failures get noticed; fixing the underlying
+  issue and moving the archive back into `landing` is how a job gets
+  manually retried.
+
 ### Server daemon: open design questions
 
 The pipeline shape (`landing -> staging -> jellyfin`, no retries, quarantine
@@ -63,11 +83,6 @@ resolving before/while implementing:
   through `staging` when the daemon died? It should probably be treated the
   same as any other failure on next startup rather than silently
   reprocessed or left as an orphaned directory.
-- **Failure handling specifics**: "rolled back to the archive" and "ignored
-  for the rest of the runtime" need to become concrete — is the
-  ignore-list persisted (survives a restart) or in-memory only? Does a failed
-  job get renamed/quarantined in `landing` (e.g. `.failed` suffix) so it's
-  visibly flagged rather than just absent?
 - **Jellyfin naming convention**: `ArchiveMetadata` has everything needed
   (title, year, season/disk) to build Jellyfin's expected folder layout —
   this mapping still needs to be written.

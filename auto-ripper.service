@@ -1,0 +1,17 @@
+[Unit]
+Description = Auto-Ripper
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/auto-ripper
+Restart=on-failure
+User=jellyfin
+Group=jellyfin
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/home/jellyfin/
+UMask=0027
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -2,21 +2,18 @@
 
 use eframe::egui;
 use log::{error, info};
-use shared::{ArchiveMetadata, ContentType, Movie, Show, create_meta_file};
+use shared::{ArchiveMetadata, ContentType, Movie, Show, create_meta_file, init_logging};
 use std::fmt::Display;
 use std::fs::create_dir;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 mod installer;
-mod logger;
 mod mkv;
 mod networking;
 mod zip;
 
 use networking::Connection;
-
-use crate::logger::initialize_logging;
 
 fn main() -> eframe::Result<()> {
     let home_dir = std::env::home_dir().expect("Couldnt find Home directory");
@@ -24,7 +21,7 @@ fn main() -> eframe::Result<()> {
     if !output_path.exists() {
         create_dir(&output_path).expect("Failed to create staging directory");
     }
-    initialize_logging(&output_path).expect("Logging initialisation errored");
+    init_logging(Some(&output_path)).expect("Logging initialisation errored");
     installer::setup().expect("setup failed");
     networking::start_connection_tailscale().expect("tailscale connection failed");
 

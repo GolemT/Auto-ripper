@@ -803,8 +803,6 @@ dependencies = [
  "russh",
  "russh-sftp",
  "shared",
- "simplelog",
- "time",
  "tokio",
  "zip",
  "zip-extensions",
@@ -3876,7 +3874,6 @@ dependencies = [
  "anyhow",
  "log",
  "shared",
- "simplelog",
  "zip",
  "zip-extensions",
 ]
@@ -3940,8 +3937,11 @@ name = "shared"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "log",
  "serde",
  "serde_json",
+ "simplelog",
+ "time",
 ]
 
 [[package]]

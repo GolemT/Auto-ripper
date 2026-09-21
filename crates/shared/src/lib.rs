@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
+mod logging;
 mod metadata;
 
+use logging::{initialize_file_logging, initialize_logging};
 pub use metadata::{ArchiveMetadata, create_meta_file, read_meta_file};
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -23,4 +26,13 @@ pub struct Show {
     pub release_year: i32,
     pub season: i32,
     pub disk: i32,
+}
+
+pub fn init_logging(path: Option<&PathBuf>) -> Result<(), anyhow::Error> {
+    match path {
+        Some(x) => initialize_file_logging(x)?,
+        None => initialize_logging()?,
+    }
+
+    Ok(())
 }

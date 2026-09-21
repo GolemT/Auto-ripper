@@ -18,7 +18,7 @@ client (rip + zip)  --SFTP over Tailscale-->  server (unzip + transcode + move)
   `crates/client/src/{mkv,zip,networking,installer}.rs`.
 - **server** (`crates/server`): background daemon on the Jellyfin host.
   Watches `landing` for finished uploads, then runs each archive through
-  `landing -> staging -> jellyfin` (unzip, ffmpeg transcode, move into the
+  `landing -> staging -> delivery -> jellyfin` (unzip, ffmpeg transcode, move into the
   Jellyfin library). Currently unimplemented beyond the design comment in
   `crates/server/src/main.rs`.
 - **shared** (`crates/shared`): the `ArchiveMetadata`/`Movie`/`Show` types and
@@ -69,11 +69,32 @@ instead of being retried or left in place.
   issue and moving the archive back into `landing` is how a job gets
   manually retried.
 
+### Delivery: the `delivery` folder
+
+`ffmpeg`'s transcoded output is written into a `delivery` directory, not
+directly into the Jellyfin library. Publishing is a final move from
+`delivery` into the actual Jellyfin folder (per the naming convention
+below) — `delivery` exists so a transcode-in-progress file is never visible
+inside the live Jellyfin library while it's still being written.
+
+### Retention: sources are deleted once delivery completes
+
+Once the transcoded file has been moved out of `delivery` into the Jellyfin
+library, the sources that produced it are deleted:
+
+- the original `.zip` and `.zip.meta` in `landing`
+- the unzipped archive in `staging`
+
+The transcoded file itself is never explicitly deleted — moving it into the
+Jellyfin library already removes it from `delivery`, so there's nothing left
+to clean up there.
+
 ### Server daemon: open design questions
 
-The pipeline shape (`landing -> staging -> jellyfin`, no retries, quarantine
-on failure) is decided; the following aren't nailed down yet and are worth
-resolving before/while implementing:
+The pipeline shape (`landing -> staging -> delivery -> jellyfin`, no
+retries, quarantine on failure, sources deleted after delivery) is decided;
+the following aren't nailed down yet and are worth resolving before/while
+implementing:
 
 - **Claiming an archive**: moving a `.meta`+`.zip` pair from `landing` into a
   uniquely-named `staging` subdirectory (an atomic rename) doubles as the
@@ -86,9 +107,6 @@ resolving before/while implementing:
 - **Jellyfin naming convention**: `ArchiveMetadata` has everything needed
   (title, year, season/disk) to build Jellyfin's expected folder layout —
   this mapping still needs to be written.
-- **Retention**: once a file successfully lands in the Jellyfin library, do
-  the `landing`/`staging` copies get deleted? Undecided; matters a lot given
-  disc rip sizes (see BluRay vs DVD below).
 
 ## Setup (Linux dev machine)
 

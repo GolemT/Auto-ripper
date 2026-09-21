@@ -1,7 +1,8 @@
+use std::fs::{remove_dir_all, remove_file};
 use std::{fs::read_dir, path::PathBuf};
 
 use anyhow::anyhow;
-use log::info;
+use log::{info, warn};
 use shared::{ArchiveMetadata, read_meta_file};
 
 use super::jellyfin::move_to_jellyfin;
@@ -53,10 +54,22 @@ pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::
         .join("delivery")
         .join(archive_name);
 
-    move_to_jellyfin(content, delivery_dir).map_err(|err| {
+    move_to_jellyfin(content, delivery_dir.clone()).map_err(|err| {
         return anyhow!("Unable to move files into jellyfin: {}", err);
     })?;
     info!("Archive {} fully processed", archive_path.display());
+
+    info!("Removing uncessary files");
+    for (label, result) in [
+        ("landing .meta", remove_file(&meta_path)),
+        ("landing .zip", remove_file(&archive_path)),
+        ("staging dir", remove_dir_all(&extracted_archive)),
+        ("delivery dir", remove_dir_all(&delivery_dir)),
+    ] {
+        if let Err(err) = result {
+            warn!("Failed to clean up {label}: {err}")
+        }
+    }
 
     Ok(())
 }

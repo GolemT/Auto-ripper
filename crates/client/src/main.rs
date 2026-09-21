@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use log::{error, info};
-use shared::ContentType::{self, Movie};
+use shared::{ArchiveMetadata, ContentType, Show, create_meta_file};
 use std::fmt::Display;
 use std::fs::create_dir;
 use std::path::PathBuf;
@@ -37,7 +37,7 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(App {
                 title: String::from(""),
                 release_year: String::from(""),
-                content_type: Movie,
+                content_type: ContentType::Movie,
                 season: String::from(""),
                 disk: String::from(""),
                 output_path: output_path,
@@ -148,6 +148,29 @@ impl eframe::App for App {
                     let ctx = ctx.clone();
                     let mut conn = Connection::new();
 
+                    // `validate()` already guarantees these parse, since the button is
+                    // disabled otherwise.
+                    let metadata = match self.content_type {
+                        ContentType::Movie => ArchiveMetadata::Movie(Movie {
+                            title: self.title.clone(),
+                            release_year: self
+                                .release_year
+                                .trim()
+                                .parse()
+                                .expect("validated by validate()"),
+                        }),
+                        ContentType::Show => ArchiveMetadata::Show(Show {
+                            title: self.title.clone(),
+                            release_year: self
+                                .release_year
+                                .trim()
+                                .parse()
+                                .expect("validated by validate()"),
+                            season: self.season.trim().parse().expect("validated by validate()"),
+                            disk: self.disk.trim().parse().expect("validated by validate()"),
+                        }),
+                    };
+
                     self.worker = Some(std::thread::spawn(move || {
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
@@ -187,6 +210,13 @@ impl eframe::App for App {
                         ctx.request_repaint();
                         info!("Zipping done!");
 
+                        // Derived from zip_path before it gets moved into `conn` below.
+                        let meta_path = {
+                            let mut meta_os = zip_path.clone().into_os_string();
+                            meta_os.push(".meta");
+                            PathBuf::from(meta_os)
+                        };
+
                         info!("Starting Sending!");
                         let remote_filename = zip_path
                             .file_name()
@@ -199,7 +229,7 @@ impl eframe::App for App {
                             rt.block_on(async move { networking::send_data(conn).await });
 
                         match result {
-                            Ok(_) => *status.lock().unwrap() = AppState::Done,
+                            Ok(_) => *status.lock().unwrap() = AppState::Sending,
                             Err(e) => {
                                 *status.lock().unwrap() =
                                     AppState::Error(format!("Error during send: {e}"));
@@ -207,7 +237,38 @@ impl eframe::App for App {
                                 return;
                             }
                         };
-                        info!("Sending done!");
+                        info!("Sending archive done!");
+
+                        info!("Writing metadata file");
+                        if let Err(e) = create_meta_file(&meta_path, &metadata) {
+                            *status.lock().unwrap() =
+                                AppState::Error(format!("Error writing metadata: {e}"));
+                            error!("{e}");
+                            return;
+                        }
+
+                        info!("Sending metadata file");
+                        let meta_remote_filename = meta_path
+                            .file_name()
+                            .expect("meta file always has a file name")
+                            .to_string_lossy()
+                            .into_owned();
+                        let mut meta_conn = Connection::new();
+                        meta_conn.set_path(meta_path);
+                        meta_conn
+                            .set_target(format!("/home/jellyfin/landing/{meta_remote_filename}"));
+                        let meta_result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
+                            rt.block_on(async move { networking::send_data(meta_conn).await });
+
+                        match meta_result {
+                            Ok(_) => *status.lock().unwrap() = AppState::Done,
+                            Err(e) => {
+                                *status.lock().unwrap() =
+                                    AppState::Error(format!("Error sending metadata: {e}"));
+                                error!("{e}");
+                                return;
+                            }
+                        };
                         info!("Ripping Prozess finished successfully!");
                         ctx.request_repaint();
                     }));
@@ -254,9 +315,13 @@ impl App {
         if self.content_type == ContentType::Show {
             if self.season.trim().is_empty() {
                 errors.push("Season is empty".to_string());
+            } else if self.season.trim().parse::<i32>().is_err() {
+                errors.push("Season must be a number".to_string());
             }
             if self.disk.trim().is_empty() {
                 errors.push("Disk is empty".to_string());
+            } else if self.disk.trim().parse::<i32>().is_err() {
+                errors.push("Disk must be a number".to_string());
             }
         }
 

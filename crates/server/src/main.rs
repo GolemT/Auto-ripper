@@ -2,10 +2,10 @@ use anyhow::anyhow;
 use log::{debug, error, info};
 use notify::{
     Event, EventKind, RecursiveMode, Watcher,
-    event::{AccessKind, AccessMode},
+    event::{AccessKind, AccessMode, EventAttributes},
 };
 use shared::init_logging;
-use std::fs::rename;
+use std::fs::{read_dir, rename};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::mpsc;
@@ -21,12 +21,29 @@ fn main() -> Result<(), anyhow::Error> {
     init_logging(None).expect("Error initializing logging");
 
     let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
-    let mut watcher = notify::recommended_watcher(tx)?;
+    info!("Initializing Watcher");
+    let mut watcher = notify::recommended_watcher(tx.clone())?;
     watcher.watch(
         Path::new("/home/jellyfin/landing/"),
         RecursiveMode::Recursive,
     )?;
     info!("Watching /home/jellyfin/landing/ for finished uploads");
+
+    info!("Reading files to process");
+    let new_files = read_dir(Path::new("/home/jellyfin/landing"))?
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<Result<Vec<PathBuf>, _>>()?
+        .into_iter()
+        .filter(|p| p.is_file() && p.extension() == Some("meta".as_ref()))
+        .collect::<Vec<_>>();
+
+    for file in new_files {
+        let event =
+            Event::new(EventKind::Access(AccessKind::Close(AccessMode::Write))).add_path(file);
+        tx.send(Ok(event))?;
+    }
+
+    info!("Starting loop");
 
     loop {
         for res in &rx {

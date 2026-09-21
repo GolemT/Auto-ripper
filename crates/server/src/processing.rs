@@ -9,7 +9,7 @@ use super::zip::extract_archive;
 
 pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::Error> {
     let content: ArchiveMetadata = read_meta_file(&meta_path)?;
-
+    // TODO: revert changes on failure
     let extracted_archive = extract_archive(&archive_path).map_err(|err| {
         return anyhow!("Unable to extract zip archive: {}", err);
     })?;

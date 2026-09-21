@@ -9,3 +9,4 @@ anyhow = "1.0.104"
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 zip-extensions = { version = "0.14.0", default-features = false }
 log = "0.4.34"
+notify = "8.2.0"

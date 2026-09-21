@@ -43,6 +43,7 @@ pub fn transcode_file(file: &PathBuf) -> Result<PathBuf, anyhow::Error> {
     info!("Transcoding {source} -> {target_str}");
     let status = Command::new("ffmpeg")
         .args([
+            "-y",
             "-i",
             source,
             "-map",

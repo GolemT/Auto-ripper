@@ -7,7 +7,6 @@ use notify::{
 use shared::init_logging;
 use std::fs::{read_dir, rename};
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::mpsc;
 
 use crate::processing::process;
@@ -84,8 +83,17 @@ fn main() -> Result<(), anyhow::Error> {
 }
 
 fn move_to_unresolved(zip_file: PathBuf, meta_file: PathBuf) -> Result<(), anyhow::Error> {
-    let target = PathBuf::from_str("/home/jellyfin/unresolved/").expect("Cant create pathbuf");
-    rename(&zip_file, &target.join(zip_file.file_name().unwrap()))?;
-    rename(&meta_file, &target.join(meta_file.file_name().unwrap()))?;
+    let target = PathBuf::from("/home/jellyfin/unresolved/");
+
+    let zip_name = zip_file
+        .file_name()
+        .ok_or_else(|| anyhow!("Zip path {} has no file name", zip_file.display()))?;
+    rename(&zip_file, target.join(zip_name))?;
+
+    let meta_name = meta_file
+        .file_name()
+        .ok_or_else(|| anyhow!("Meta path {} has no file name", meta_file.display()))?;
+    rename(&meta_file, target.join(meta_name))?;
+
     Ok(())
 }

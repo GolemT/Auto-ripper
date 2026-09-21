@@ -4,6 +4,7 @@ use std::{
 };
 
 use anyhow::anyhow;
+use log::{debug, error, info};
 
 pub fn transcode_file(file: &PathBuf) -> Result<PathBuf, anyhow::Error> {
     let source = file
@@ -31,6 +32,7 @@ pub fn transcode_file(file: &PathBuf) -> Result<PathBuf, anyhow::Error> {
         .join(archive_name);
 
     std::fs::create_dir_all(&target_dir)?;
+    debug!("Delivery directory ready: {}", target_dir.display());
 
     let target = target_dir.join(file_name);
 
@@ -38,6 +40,7 @@ pub fn transcode_file(file: &PathBuf) -> Result<PathBuf, anyhow::Error> {
         .to_str()
         .ok_or_else(|| anyhow!("Cant transform targetpath into string"))?;
 
+    info!("Transcoding {source} -> {target_str}");
     let status = Command::new("ffmpeg")
         .args([
             "-i",
@@ -63,8 +66,10 @@ pub fn transcode_file(file: &PathBuf) -> Result<PathBuf, anyhow::Error> {
         .status()?;
 
     if !status.success() {
+        error!("ffmpeg exited with status {status} while transcoding {source}");
         return Err(anyhow!("ffmpeg exited with status {status}"));
     }
 
+    info!("Finished transcoding {target_str}");
     Ok(target)
 }

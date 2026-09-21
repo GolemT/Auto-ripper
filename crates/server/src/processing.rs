@@ -1,6 +1,7 @@
 use std::{fs::read_dir, path::PathBuf};
 
 use anyhow::anyhow;
+use log::info;
 use shared::{ArchiveMetadata, read_meta_file};
 
 use super::jellyfin::move_to_jellyfin;
@@ -8,11 +9,17 @@ use super::transcode::transcode_file;
 use super::zip::extract_archive;
 
 pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::Error> {
+    info!("Processing archive {}", archive_path.display());
     let content: ArchiveMetadata = read_meta_file(&meta_path)?;
     // TODO: revert changes on failure
     let extracted_archive = extract_archive(&archive_path).map_err(|err| {
         return anyhow!("Unable to extract zip archive: {}", err);
     })?;
+    info!(
+        "Extracted {} to {}",
+        archive_path.display(),
+        extracted_archive.display()
+    );
 
     let files = read_dir(&extracted_archive)?
         .map(|entry| entry.map(|e| e.path()))
@@ -21,6 +28,11 @@ pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::
         .filter(|p| p.is_file())
         .collect::<Vec<_>>();
 
+    info!(
+        "Transcoding {} file(s) from {}",
+        files.len(),
+        extracted_archive.display()
+    );
     for file in files {
         transcode_file(&file).map_err(|err| {
             return anyhow!("Unable to transcode file: {}", err);
@@ -44,6 +56,7 @@ pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::
     move_to_jellyfin(content, delivery_dir).map_err(|err| {
         return anyhow!("Unable to move files into jellyfin: {}", err);
     })?;
+    info!("Archive {} fully processed", archive_path.display());
 
     Ok(())
 }

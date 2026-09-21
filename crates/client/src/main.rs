@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use log::{error, info};
-use shared::{ArchiveMetadata, ContentType, Show, create_meta_file};
+use shared::{ArchiveMetadata, ContentType, Movie, Show, create_meta_file};
 use std::fmt::Display;
 use std::fs::create_dir;
 use std::path::PathBuf;

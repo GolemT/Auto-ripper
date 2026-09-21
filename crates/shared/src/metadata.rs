@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Movie, Show};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "type")]
 pub enum ArchiveMetadata {
     Movie(Movie),

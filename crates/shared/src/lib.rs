@@ -14,13 +14,13 @@ pub enum ContentType {
     Show,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Movie {
     pub title: String,
     pub release_year: i32,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Show {
     pub title: String,
     pub release_year: i32,

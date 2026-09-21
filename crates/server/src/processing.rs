@@ -3,6 +3,7 @@ use std::{fs::read_dir, path::PathBuf};
 
 use anyhow::anyhow;
 use log::{info, warn};
+use shared::ArchiveMetadata::{Movie, Show};
 use shared::{ArchiveMetadata, read_meta_file};
 
 use super::jellyfin::move_to_jellyfin;
@@ -54,7 +55,7 @@ pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::
         .join("delivery")
         .join(archive_name);
 
-    move_to_jellyfin(content, delivery_dir.clone()).map_err(|err| {
+    move_to_jellyfin(content.clone(), delivery_dir.clone()).map_err(|err| {
         return anyhow!("Unable to move files into jellyfin: {}", err);
     })?;
     info!("Archive {} fully processed", archive_path.display());
@@ -69,6 +70,11 @@ pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::
         if let Err(err) = result {
             warn!("Failed to clean up {label}: {err}")
         }
+    }
+
+    match content {
+        ArchiveMetadata::Movie(m) => info!("Archived movie {} successfully!", m.title),
+        ArchiveMetadata::Show(s) => info!("Archived show {} successfully!", s.title),
     }
 
     Ok(())

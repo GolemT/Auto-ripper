@@ -2,7 +2,7 @@ use anyhow::anyhow;
 use log::{debug, error, info};
 use notify::{
     Event, EventKind, RecursiveMode, Watcher,
-    event::{AccessKind, AccessMode, EventAttributes},
+    event::{AccessKind, AccessMode},
 };
 use shared::init_logging;
 use std::fs::{read_dir, rename};

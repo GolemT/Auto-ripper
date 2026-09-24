@@ -40,8 +40,8 @@ pub fn move_to_jellyfin(content: ArchiveMetadata, path: PathBuf) -> Result<(), a
             // move never leaves half a movie live in the library.
             let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
 
-            for source_file in files {
-                let target_file = if source_file == main_file {
+            for (index, source_file) in files.iter().enumerate() {
+                let target_file = if *source_file == main_file {
                     let extension = source_file
                         .extension()
                         .and_then(|ext| ext.to_str())
@@ -51,7 +51,7 @@ pub fn move_to_jellyfin(content: ArchiveMetadata, path: PathBuf) -> Result<(), a
                     let file_name = source_file
                         .file_name()
                         .ok_or_else(|| anyhow!("Source path has no file name"))?;
-                    target_dir.join(file_name)
+                    target_dir.join(file_name).join(format!("_Extra{}", index))
                 };
 
                 debug!(
@@ -67,7 +67,7 @@ pub fn move_to_jellyfin(content: ArchiveMetadata, path: PathBuf) -> Result<(), a
                         err
                     ));
                 }
-                moved.push((target_file, source_file));
+                moved.push((target_file, source_file.clone()));
             }
             info!("Movie \"{dir_name}\" delivered");
         }

@@ -41,17 +41,15 @@ pub fn move_to_jellyfin(content: ArchiveMetadata, path: PathBuf) -> Result<(), a
             let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
 
             for (index, source_file) in files.iter().enumerate() {
+                let extension = source_file
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .ok_or_else(|| anyhow!("Source file has no extension"))?;
+
                 let target_file = if *source_file == main_file {
-                    let extension = source_file
-                        .extension()
-                        .and_then(|ext| ext.to_str())
-                        .ok_or_else(|| anyhow!("Source file has no extension"))?;
                     target_dir.join(format!("{dir_name}.{extension}"))
                 } else {
-                    let file_name = source_file
-                        .file_name()
-                        .ok_or_else(|| anyhow!("Source path has no file name"))?;
-                    target_dir.join(file_name).join(format!("_Extra{}", index))
+                    target_dir.join(format!("{dir_name}_Extra{index}.{extension}"))
                 };
 
                 debug!(

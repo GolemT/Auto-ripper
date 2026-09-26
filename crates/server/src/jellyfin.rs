@@ -19,6 +19,7 @@ pub fn move_to_jellyfin(content: ArchiveMetadata, path: PathBuf) -> Result<(), a
         ArchiveMetadata::Movie(m) => {
             let dir_name = format!("{} ({})", m.title, m.release_year);
             let target_dir = Path::new(MOVIES_ROOT).join(&dir_name);
+            let extras_dir = target_dir.join("extras");
             info!("Moving movie \"{dir_name}\" into {}", target_dir.display());
             create_dir_all(&target_dir)?;
 
@@ -39,17 +40,24 @@ pub fn move_to_jellyfin(content: ArchiveMetadata, path: PathBuf) -> Result<(), a
             // far — if a later rename fails, these get reversed so a partial
             // move never leaves half a movie live in the library.
             let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+            let mut extras_dir_created = false;
 
-            for (index, source_file) in files.iter().enumerate() {
-                let extension = source_file
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .ok_or_else(|| anyhow!("Source file has no extension"))?;
-
+            for source_file in &files {
                 let target_file = if *source_file == main_file {
+                    let extension = source_file
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .ok_or_else(|| anyhow!("Source file has no extension"))?;
                     target_dir.join(format!("{dir_name}.{extension}"))
                 } else {
-                    target_dir.join(format!("{dir_name}_Extra{index}.{extension}"))
+                    if !extras_dir_created {
+                        create_dir_all(&extras_dir)?;
+                        extras_dir_created = true;
+                    }
+                    let file_name = source_file
+                        .file_name()
+                        .ok_or_else(|| anyhow!("Source file has no file name"))?;
+                    extras_dir.join(file_name)
                 };
 
                 debug!(

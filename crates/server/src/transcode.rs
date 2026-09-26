@@ -1,6 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use anyhow::anyhow;
@@ -64,6 +64,7 @@ pub fn transcode_file(file: &PathBuf) -> Result<PathBuf, anyhow::Error> {
             "0",
             target_str,
         ])
+        .stdin(Stdio::null())
         .status()?;
 
     if !status.success() {

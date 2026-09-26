@@ -78,6 +78,13 @@ fn run_pipeline(
         .filter(|p| p.is_file())
         .collect::<Vec<_>>();
 
+    if files.is_empty() {
+        return Err(anyhow!(
+            "No files found in extracted archive {}",
+            staging_dir.display()
+        ));
+    }
+
     info!(
         "Transcoding {} file(s) from {}",
         files.len(),

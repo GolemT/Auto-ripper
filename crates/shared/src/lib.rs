@@ -5,6 +5,7 @@ mod logging;
 mod metadata;
 
 use logging::{initialize_file_logging, initialize_logging};
+pub use logging::{clear_captured_logs, take_captured_logs};
 pub use metadata::{ArchiveMetadata, create_meta_file, read_meta_file};
 
 #[derive(Default, PartialEq, Clone, Copy)]

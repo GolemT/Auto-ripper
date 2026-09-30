@@ -9,6 +9,8 @@ use std::sync::Arc;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::progress::{ProgressHandle, Unit};
+
 // Baked into the binary at compile time from the build environment — never read
 // from a file or looked up at runtime. Set ADDRESS/PASSWORD/TS_KEY before `cargo build`.
 const ADDRESS: &str = env!("ADDRESS");
@@ -147,7 +149,10 @@ fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-pub async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+pub async fn send_data(
+    conn: Connection,
+    progress: Option<&ProgressHandle>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Arc::new(client::Config::default());
     let addr = format!("{}:{}", conn.addr, conn.tcp_port);
 
@@ -183,8 +188,17 @@ pub async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error
     debug!("SFTP session established");
 
     let mut local_file = File::open(&conn.path).await?;
+    let size = local_file.metadata().await?.len();
     let mut remote_file = sftp.create(&conn.target).await?;
     info!("Uploading {} to {}", conn.path.display(), conn.target);
+    let file_name = conn
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if let Some(progress) = progress {
+        progress.start(format!("Uploading {file_name}"), Unit::Bytes);
+    }
 
     let mut buffer = vec![0u8; 256 * 1024];
     let mut total: u64 = 0;
@@ -193,8 +207,13 @@ pub async fn send_data(conn: Connection) -> Result<(), Box<dyn std::error::Error
         if bits == 0 {
             break;
         }
+        // Returns once the chunk is queued, russh-sftp keeps up to 8 writes
+        // in flight, so this runs ahead of the server by at most a few MiB.
         remote_file.write_all(&buffer[..bits]).await?;
         total += bits as u64;
+        if let Some(progress) = progress {
+            progress.set(total, size);
+        }
     }
     remote_file.shutdown().await?;
     sftp.close().await?;

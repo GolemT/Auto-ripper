@@ -8,12 +8,17 @@ use std::fs::create_dir;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+mod alert;
+#[cfg(debug_assertions)]
+mod demo;
 mod installer;
 mod mkv;
 mod networking;
+mod progress;
 mod zip;
 
 use networking::Connection;
+use progress::ProgressHandle;
 
 fn main() -> eframe::Result<()> {
     let home_dir = std::env::home_dir().expect("Couldnt find Home directory");
@@ -22,10 +27,14 @@ fn main() -> eframe::Result<()> {
         create_dir(&output_path).expect("Failed to create staging directory");
     }
     init_logging(Some(&output_path)).expect("Logging initialisation errored");
-    installer::setup().expect("setup failed");
-    networking::start_connection_tailscale().expect("tailscale connection failed");
-
-    info!("Setup and networking completed");
+    let demo = demo_mode();
+    if demo {
+        info!("Demo mode: skipping setup and tailscale");
+    } else {
+        installer::setup().expect("setup failed");
+        networking::start_connection_tailscale().expect("tailscale connection failed");
+        info!("Setup and networking completed");
+    }
 
     let run_result = eframe::run_native(
         "Movie Ripper",
@@ -39,16 +48,28 @@ fn main() -> eframe::Result<()> {
                 disk: String::from(""),
                 output_path: output_path,
                 status: Arc::new(Mutex::new(AppState::Idle)),
+                progress: ProgressHandle::default(),
                 worker: None,
             }))
         }),
     );
 
-    if let Err(e) = networking::stop_connection_tailscale() {
-        error!("Failed to disconnect tailscale: {e}");
+    if !demo {
+        if let Err(e) = networking::stop_connection_tailscale() {
+            error!("Failed to disconnect tailscale: {e}");
+        }
     }
 
     run_result
+}
+
+/// See `demo.rs`. Always false in release builds, so the flag can't do
+/// anything in a shipped binary.
+fn demo_mode() -> bool {
+    #[cfg(debug_assertions)]
+    return demo::enabled();
+    #[cfg(not(debug_assertions))]
+    return false;
 }
 
 struct App {
@@ -59,6 +80,7 @@ struct App {
     disk: String,
     output_path: PathBuf,
     status: Arc<Mutex<AppState>>,
+    progress: ProgressHandle,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -72,6 +94,10 @@ impl eframe::App for App {
                 *self.status.lock().unwrap() =
                     AppState::Error(format!("Ripping process crashed: {msg}"));
             }
+            // Here rather than in the worker: it has a return per failure
+            // point, while every run, even a panicking one, ends up here once.
+            let success = matches!(*self.status.lock().unwrap(), AppState::Done);
+            alert::run_finished(ctx, success);
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -79,7 +105,11 @@ impl eframe::App for App {
                 *self.status.lock().unwrap(),
                 AppState::Ripping | AppState::Zipping | AppState::Sending
             );
-            if busy {
+            // Also while the worker exists: it sets its final state just
+            // before exiting, and without a repaint after that the finished
+            // thread (and the alert above) would go unnoticed until the
+            // mouse next moves over the window.
+            if busy || self.worker.is_some() {
                 ctx.request_repaint();
             }
             ui.heading("Movie Ripper");
@@ -138,9 +168,11 @@ impl eframe::App for App {
                     .clicked()
                 {
                     *self.status.lock().unwrap() = AppState::Ripping;
+                    self.progress.clear();
 
                     let folder_name_for_ripping = folder_name.clone();
                     let status = self.status.clone();
+                    let progress = self.progress.clone();
                     let output = self.output_path.clone();
                     let ctx = ctx.clone();
                     let mut conn = Connection::new();
@@ -169,11 +201,16 @@ impl eframe::App for App {
                     };
 
                     self.worker = Some(std::thread::spawn(move || {
+                        #[cfg(debug_assertions)]
+                        if demo::enabled() {
+                            return demo::run(status, progress, ctx);
+                        }
+
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
                         info!("Starting Ripping");
                         let result =
-                            rt.block_on(mkv::make_mkv(&output.join(folder_name_for_ripping)));
+                            rt.block_on(mkv::make_mkv(&output.join(folder_name_for_ripping), &progress));
 
                         match result {
                             Ok(_) => *status.lock().unwrap() = AppState::Zipping,
@@ -190,7 +227,7 @@ impl eframe::App for App {
 
                         info!("Starting zipping");
                         let folder_name_for_zip = folder_name.clone();
-                        let result = rt.block_on(zip::zip_folder(folder_name_for_zip, output));
+                        let result = rt.block_on(zip::zip_folder(folder_name_for_zip, output, &progress));
 
                         let zip_path = match result {
                             Ok(path) => {
@@ -223,7 +260,7 @@ impl eframe::App for App {
                         conn.set_path(zip_path);
                         conn.set_target(format!("/home/jellyfin/landing/{remote_filename}"));
                         let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                            rt.block_on(async move { networking::send_data(conn).await });
+                            rt.block_on(networking::send_data(conn, Some(&progress)));
 
                         match result {
                             Ok(_) => *status.lock().unwrap() = AppState::Sending,
@@ -255,7 +292,9 @@ impl eframe::App for App {
                         meta_conn
                             .set_target(format!("/home/jellyfin/landing/{meta_remote_filename}"));
                         let meta_result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                            rt.block_on(async move { networking::send_data(meta_conn).await });
+                            // No progress for the few-byte .meta: a new bar would just flash
+                            // by, the finished zip upload's bar stays up instead.
+                            rt.block_on(networking::send_data(meta_conn, None));
 
                         match meta_result {
                             Ok(_) => *status.lock().unwrap() = AppState::Done,
@@ -274,8 +313,38 @@ impl eframe::App for App {
                     ui.spinner();
                 }
                 ui.separator();
-                ui.label(format!("Status: {}", self.status.lock().unwrap()));
+                let status = self.status.lock().unwrap();
+                let text = format!("Status: {status}");
+                match *status {
+                    AppState::Done => {
+                        ui.label(
+                            egui::RichText::new(format!("✔ {text}"))
+                                .color(egui::Color32::GREEN)
+                                .strong(),
+                        );
+                    }
+                    AppState::Error(_) => {
+                        ui.label(
+                            egui::RichText::new(format!("✖ {text}"))
+                                .color(egui::Color32::RED)
+                                .strong(),
+                        );
+                    }
+                    _ => {
+                        ui.label(text);
+                    }
+                }
             });
+
+            // Outside the disabled block above so the bar isn't greyed out.
+            // Only while busy: after Done/Error whatever is left is stale.
+            if busy {
+                if let Some(snapshot) = self.progress.snapshot() {
+                    ui.label(&snapshot.label);
+                    ui.add(egui::ProgressBar::new(snapshot.fraction).show_percentage());
+                    ui.label(snapshot.summary());
+                }
+            }
         });
     }
 }

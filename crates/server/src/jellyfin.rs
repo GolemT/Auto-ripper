@@ -65,7 +65,7 @@ pub fn move_to_jellyfin(content: ArchiveMetadata, path: PathBuf) -> Result<(), a
                     source_file.display(),
                     target_file.display()
                 );
-                if let Err(err) = rename(&source_file, &target_file) {
+                if let Err(err) = rename(source_file, &target_file) {
                     rollback_moves(&moved);
                     return Err(anyhow!(
                         "Failed to move {} into Jellyfin library: {}",

@@ -6,7 +6,7 @@ use std::{
 use anyhow::anyhow;
 use log::{debug, error, info};
 
-pub fn transcode_file(file: &PathBuf) -> Result<PathBuf, anyhow::Error> {
+pub fn transcode_file(file: &Path) -> Result<PathBuf, anyhow::Error> {
     let source = file
         .to_str()
         .ok_or_else(|| anyhow!("Cant transform sourcepath into string"))?;

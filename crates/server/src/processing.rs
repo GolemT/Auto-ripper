@@ -56,7 +56,7 @@ pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::
 }
 
 fn run_pipeline(
-    meta_path: &PathBuf,
+    meta_path: &Path,
     archive_path: &PathBuf,
     staging_dir: &Path,
     delivery_dir: &Path,
@@ -104,8 +104,8 @@ fn run_pipeline(
 /// that processing already failed, so this never returns an error itself.
 fn cleanup_artifacts(staging_dir: &Path, delivery_dir: &Path) {
     for dir in [staging_dir, delivery_dir] {
-        if dir.exists() {
-            if let Err(err) = remove_dir_all(dir) {
+        if dir.exists()
+        && let Err(err) = remove_dir_all(dir) {
                 warn!("Failed to remove {}: {}", dir.display(), err);
             }
         }

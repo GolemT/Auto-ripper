@@ -46,7 +46,7 @@ fn main() -> eframe::Result<()> {
                 content_type: ContentType::Movie,
                 season: String::from(""),
                 disk: String::from(""),
-                output_path: output_path,
+                output_path,
                 status: Arc::new(Mutex::new(AppState::Idle)),
                 progress: ProgressHandle::default(),
                 worker: None,
@@ -209,8 +209,10 @@ impl eframe::App for App {
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
                         info!("Starting Ripping");
-                        let result =
-                            rt.block_on(mkv::make_mkv(&output.join(folder_name_for_ripping), &progress));
+                        let result = rt.block_on(mkv::make_mkv(
+                            &output.join(folder_name_for_ripping),
+                            &progress,
+                        ));
 
                         match result {
                             Ok(_) => *status.lock().unwrap() = AppState::Zipping,
@@ -227,7 +229,8 @@ impl eframe::App for App {
 
                         info!("Starting zipping");
                         let folder_name_for_zip = folder_name.clone();
-                        let result = rt.block_on(zip::zip_folder(folder_name_for_zip, output, &progress));
+                        let result =
+                            rt.block_on(zip::zip_folder(folder_name_for_zip, output, &progress));
 
                         let zip_path = match result {
                             Ok(path) => {

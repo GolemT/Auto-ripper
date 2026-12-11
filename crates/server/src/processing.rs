@@ -105,9 +105,9 @@ fn run_pipeline(
 fn cleanup_artifacts(staging_dir: &Path, delivery_dir: &Path) {
     for dir in [staging_dir, delivery_dir] {
         if dir.exists()
-        && let Err(err) = remove_dir_all(dir) {
-                warn!("Failed to remove {}: {}", dir.display(), err);
-            }
+            && let Err(err) = remove_dir_all(dir)
+        {
+            warn!("Failed to remove {}: {}", dir.display(), err);
         }
     }
 }

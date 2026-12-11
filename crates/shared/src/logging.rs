@@ -1,8 +1,10 @@
 use log::{Log, Metadata, Record};
-use simplelog::{ColorChoice, Config, ConfigBuilder, LevelFilter, SharedLogger, TermLogger, TerminalMode};
+use simplelog::{
+    ColorChoice, Config, ConfigBuilder, LevelFilter, SharedLogger, TermLogger, TerminalMode,
+};
 use simplelog::{CombinedLogger, TerminalMode::Mixed, WriteLogger};
 use std::sync::{Mutex, OnceLock};
-use std::{fs::File, path::PathBuf};
+use std::{fs::File, path::Path};
 use time::OffsetDateTime;
 
 // Terminal-only, no log file: under systemd, stdout/stderr are captured by
@@ -78,7 +80,7 @@ pub fn take_captured_logs() -> Vec<String> {
     std::mem::take(&mut *capture_buffer().lock().unwrap())
 }
 
-pub fn initialize_file_logging(output_path: &PathBuf) -> Result<(), anyhow::Error> {
+pub fn initialize_file_logging(output_path: &Path) -> Result<(), anyhow::Error> {
     let config = ConfigBuilder::new().add_filter_allow_str("client").build();
     let now = OffsetDateTime::now_utc();
     let filename = format!(

@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 use eframe::egui;
+use eframe::egui::scroll_area::State;
 use log::{error, info};
 use shared::{ArchiveMetadata, ContentType, Movie, Show, create_meta_file, init_logging};
 use std::fmt::Display;
@@ -15,10 +16,11 @@ mod demo;
 use ripper_core::installer::setup;
 use ripper_core::mkv::make_mkv;
 use ripper_core::networking::{
-    Connection, send_data, start_connection_tailscale, stop_connection_tailscale,
+    Connection, Server, send_data, start_connection_tailscale, stop_connection_tailscale,
 };
 use ripper_core::progress::ProgressHandle;
 use ripper_core::zip::zip_folder;
+use ripper_core::{Job, Stage};
 
 // Baked into the binary at compile time from the build environment — never read
 // from a file or looked up at runtime. Set ADDRESS/PASSWORD/TS_KEY before `cargo build`.
@@ -181,7 +183,14 @@ impl eframe::App for App {
                     let progress = self.progress.clone();
                     let output = self.output_path.clone();
                     let ctx = ctx.clone();
-                    let mut conn = Connection::new(ADDRESS, "tech", PASSWORD, 22);
+                    let mut server = Server::new(ADDRESS, "tech", PASSWORD, 22);
+
+                    let job = Job::new(
+                        folder_name,
+                        output,
+                        String::from("/home/jellyfin/landing"),
+                        server,
+                    );
 
                     // `validate()` already guarantees these parse, since the button is
                     // disabled otherwise.
@@ -215,70 +224,15 @@ impl eframe::App for App {
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
                         info!("Starting Ripping");
-                        let result =
-                            rt.block_on(make_mkv(&output.join(folder_name_for_ripping), &progress));
-
-                        match result {
-                            Ok(_) => *status.lock().unwrap() = AppState::Zipping,
-                            Err(e) => {
-                                *status.lock().unwrap() =
-                                    AppState::Error(format!("Error during ripping: {e}"));
-                                error!("{e}");
-                                return;
-                            }
-                        };
-
-                        info!("Ripping done!");
-                        ctx.request_repaint();
-
-                        info!("Starting zipping");
-                        let folder_name_for_zip = folder_name.clone();
-                        let result =
-                            rt.block_on(zip_folder(folder_name_for_zip, output, &progress));
-
-                        let zip_path = match result {
-                            Ok(path) => {
-                                *status.lock().unwrap() = AppState::Sending;
-                                path
-                            }
-                            Err(e) => {
-                                *status.lock().unwrap() =
-                                    AppState::Error(format!("Error during zipping: {e})"));
-                                error!("{e}");
-                                return;
-                            }
+                        let result = rt.block_on(job.run(&progress, |stage| {
+                            *status.lock().unwrap() = AppState::Running(stage);
+                            ctx.request_repaint();
+                        }));
+                        *status.lock().unwrap() = match result {
+                            Ok(()) => AppState::Done,
+                            Err(e) => AppState::Error(format!("{e:#}")),
                         };
                         ctx.request_repaint();
-                        info!("Zipping done!");
-
-                        // Derived from zip_path before it gets moved into `conn` below.
-                        let meta_path = {
-                            let mut meta_os = zip_path.clone().into_os_string();
-                            meta_os.push(".meta");
-                            PathBuf::from(meta_os)
-                        };
-
-                        info!("Starting Sending!");
-                        let remote_filename = zip_path
-                            .file_name()
-                            .expect("zip archive always has a file name")
-                            .to_string_lossy()
-                            .into_owned();
-                        conn.set_path(zip_path);
-                        conn.set_target(format!("/home/jellyfin/landing/{remote_filename}"));
-                        let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                            rt.block_on(send_data(conn, Some(&progress)));
-
-                        match result {
-                            Ok(_) => *status.lock().unwrap() = AppState::Sending,
-                            Err(e) => {
-                                *status.lock().unwrap() =
-                                    AppState::Error(format!("Error during send: {e}"));
-                                error!("{e}");
-                                return;
-                            }
-                        };
-                        info!("Sending archive done!");
 
                         info!("Writing metadata file");
                         if let Err(e) = create_meta_file(&meta_path, &metadata) {
@@ -299,9 +253,7 @@ impl eframe::App for App {
                         meta_conn
                             .set_target(format!("/home/jellyfin/landing/{meta_remote_filename}"));
                         let meta_result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                            // No progress for the few-byte .meta: a new bar would just flash
-                            // by, the finished zip upload's bar stays up instead.
-                            rt.block_on(send_data(meta_conn, None));
+                            rt.block_on(send_data(meta_conn, &progress));
 
                         match meta_result {
                             Ok(_) => *status.lock().unwrap() = AppState::Done,
@@ -414,9 +366,7 @@ fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
 
 enum AppState {
     Idle,
-    Ripping,
-    Zipping,
-    Sending,
+    Running(Stage),
     Done,
     Error(String),
 }
@@ -425,9 +375,9 @@ impl Display for AppState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AppState::Idle => write!(f, "Idle"),
-            AppState::Ripping => write!(f, "Step 1/3: Ripping DvD"),
-            AppState::Zipping => write!(f, "Step 2/3: Zipping up files"),
-            AppState::Sending => write!(f, "Step 3/3: Sending data to remote"),
+            AppState::Running(Stage::Rip) => write!(f, "Ripping DvD"),
+            AppState::Running(Stage::Zip) => write!(f, "Zipping up files"),
+            AppState::Running(Stage::Send) => write!(f, "Sending data to remote"),
             AppState::Done => write!(f, "Done archiving data"),
             AppState::Error(msg) => write!(f, "Error Occured: {msg}"),
         }

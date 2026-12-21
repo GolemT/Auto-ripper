@@ -15,32 +15,35 @@ use zip_extensions::{entry_handler::EntryHandler, zip_writer_extensions::ZipWrit
 use crate::progress::{ProgressHandle, Unit};
 
 pub async fn zip_folder(
-    folder_name: String,
-    archive_path: PathBuf,
+    folder_path: &Path,
+    archive: &Path,
     progress: &ProgressHandle,
-) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let file_path = archive_path.join(format!("{}.zip", folder_name));
-    let mut path = PathBuf::new();
-    path.push(archive_path);
-    path.push(folder_name);
-
-    info!("Zipping {} into {}", path.display(), file_path.display());
+) -> Result<(), io::Error> {
+    info!(
+        "Zipping {} into {}",
+        folder_path.display(),
+        archive.display()
+    );
     progress.start("Zipping files", Unit::Bytes);
     let stream_handler = StreamEntryHandler {
         progress,
         done: Cell::new(0),
-        total: dir_size(&path)?,
+        total: dir_size(&folder_path)?,
     };
     let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
         .large_file(true);
-    let file = File::create(&file_path)?;
+    let file = File::create(&archive)?;
     let mut writer = ZipWriter::new(file);
-    writer.create_from_directory_with_options(&path, |_| options, &stream_handler)?;
+    writer.create_from_directory_with_options(
+        &folder_path.to_path_buf(),
+        |_| options,
+        &stream_handler,
+    )?;
     writer.finish()?;
-    debug!("Archive written to {}", file_path.display());
+    debug!("Archive written to {}", archive.display());
 
-    Ok(file_path)
+    Ok(())
 }
 
 /// Total size of all files below `path`, the 100% mark for zipping progress.

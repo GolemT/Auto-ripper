@@ -3,7 +3,7 @@ use russh::client;
 use russh::client::AuthResult;
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 use tokio::fs::File;
@@ -11,23 +11,23 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::progress::{ProgressHandle, Unit};
 
-pub struct Connection {
+pub struct Server {
     addr: String,
-    tcp_port: String,
+    tcp_port: u16,
     password: String,
     user: String,
     path: PathBuf,
     target: String,
 }
 
-impl Connection {
-    pub fn new(address: &str, user: &str, password: &str, port: i32) -> Connection {
-        Connection {
+impl Server {
+    pub fn new(address: &str, user: &str, password: &str, port: u16, target: String) -> Self {
+        Self {
             addr: address.to_string(),
             password: password.to_string(),
             user: user.to_string(),
-            tcp_port: port.to_string(),
-            target: "".to_string(),
+            tcp_port: port,
+            target,
             path: PathBuf::new(),
         }
     }
@@ -72,9 +72,9 @@ pub fn start_connection_tailscale(key: &str) -> Result<(), anyhow::Error> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn start_connection_tailscale() -> Result<(), anyhow::Error> {
+pub fn start_connection_tailscale(key: &str) -> Result<(), anyhow::Error> {
     info!("Starting connection to tailscale");
-    run_tailscale(&["up", &format!("--auth-key={}", TS_KEY)])
+    run_tailscale(&["up", &format!("--auth-key={}", key)])
 }
 
 // Ask the OS, not `$USER` — that env var can be stale or overridden by shell
@@ -88,14 +88,14 @@ fn current_user() -> Result<String, anyhow::Error> {
     Ok(String::from_utf8_lossy(&whoami.stdout).trim().to_string())
 }
 
-pub fn ping_connection_tailscale(conn: Connection) -> Output {
+pub fn ping_server_tailscale(server: Server) -> Output {
     Command::new("tailscale")
-        .arg(format!("ping {}", conn.addr))
+        .arg(format!("ping {}", server.addr))
         .output()
         .expect("failed to execute process")
 }
 
-pub fn stop_connection_tailscale() -> Result<(), anyhow::Error> {
+pub fn stop_tailscale_connection() -> Result<(), anyhow::Error> {
     info!("Disconnecting from tailscale");
     run_tailscale(&["down"])
 }
@@ -144,18 +144,20 @@ fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
 }
 
 pub async fn send_data(
-    conn: Connection,
-    progress: Option<&ProgressHandle>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    server: &Server,
+    local: &Path,
+    remote: &String,
+    progress: &ProgressHandle,
+) -> anyhow::Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Arc::new(client::Config::default());
-    let addr = format!("{}:{}", conn.addr, conn.tcp_port);
+    let addr = format!("{}:{}", server.addr, server.tcp_port);
 
     info!("Connecting to {addr}");
     let mut session = client::connect(config, addr, ClientHandler).await?;
 
-    debug!("Authenticating as {}", conn.user);
+    debug!("Authenticating as {}", server.user);
     match session
-        .authenticate_password(&conn.user, &conn.password)
+        .authenticate_password(&server.user, &server.password)
         .await?
     {
         AuthResult::Success => {
@@ -181,18 +183,16 @@ pub async fn send_data(
     let sftp = SftpSession::new(channel.into_stream()).await?;
     debug!("SFTP session established");
 
-    let mut local_file = File::open(&conn.path).await?;
+    let mut local_file = File::open(&local).await?;
     let size = local_file.metadata().await?.len();
-    let mut remote_file = sftp.create(&conn.target).await?;
-    info!("Uploading {} to {}", conn.path.display(), conn.target);
-    let file_name = conn
+    let mut remote_file = sftp.create(remote).await?;
+    info!("Uploading {} to {}", server.path.display(), server.target);
+    let file_name = server
         .path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if let Some(progress) = progress {
-        progress.start(format!("Uploading {file_name}"), Unit::Bytes);
-    }
+    progress.start(format!("Uploading {file_name}"), Unit::Bytes);
 
     let mut buffer = vec![0u8; 256 * 1024];
     let mut total: u64 = 0;
@@ -205,9 +205,7 @@ pub async fn send_data(
         // in flight, so this runs ahead of the server by at most a few MiB.
         remote_file.write_all(&buffer[..bits]).await?;
         total += bits as u64;
-        if let Some(progress) = progress {
-            progress.set(total, size);
-        }
+        progress.set(total, size);
     }
     remote_file.shutdown().await?;
     sftp.close().await?;

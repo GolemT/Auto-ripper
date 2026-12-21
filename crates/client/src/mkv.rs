@@ -3,13 +3,16 @@ use log::{debug, error, info};
 use std::fs::{create_dir, read_dir};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 
 use anyhow::Ok;
 
 use crate::progress::{ProgressHandle, Unit};
 
-pub async fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Result<(), anyhow::Error> {
+pub async fn make_mkv(
+    folder_path: &PathBuf,
+    progress: &ProgressHandle,
+) -> Result<(), anyhow::Error> {
     info!("Creating mkv files");
     let mut cmd = get_command(folder_path)?;
     // makemkv writes everything (progress and diagnostics) to stdout in robot mode
@@ -20,7 +23,12 @@ pub async fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Resul
     progress.start("Ripping disc", Unit::Steps);
     let mut child = cmd.spawn()?;
 
-    let messages = read_robot_output(&mut child, progress);
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow!("makemkv stdout was not piped"))?;
+    let mut reader: BufReader<std::process::ChildStdout> = BufReader::new(stdout);
+    let messages = read_robot_output(&mut reader, progress);
     if messages.is_err() {
         // Don't leave a rip running in the background if we lost its output
         let _ = child.kill();
@@ -32,9 +40,9 @@ pub async fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Resul
     match status.success() {
         true => {
             debug!("makeMKV was successfull");
-            let has_output = read_dir(folder_path)?.filter_map(|e| e.ok()).any(|e| {
-                e.file_type().map(|t| t.is_file()).unwrap_or(false)
-            });
+            let has_output = read_dir(folder_path)?
+                .filter_map(|e| e.ok())
+                .any(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false));
             if !has_output {
                 error!(
                     "makeMKV exited successfully but produced no files in {}",
@@ -58,17 +66,15 @@ pub async fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Resul
 /// Streams makemkv's robot-mode stdout until it exits, feeding `PRGV`
 /// progress lines into `progress` and returning all `MSG` lines for error
 /// reporting.
-fn read_robot_output(child: &mut Child, progress: &ProgressHandle) -> Result<Vec<String>, anyhow::Error> {
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| anyhow!("makemkv stdout was not piped"))?;
-    let mut reader = BufReader::new(stdout);
+fn read_robot_output(
+    buffer: &mut impl BufRead,
+    progress: &ProgressHandle,
+) -> Result<Vec<String>, anyhow::Error> {
     let mut messages = Vec::new();
     let mut stage_title = String::new();
     // Read raw bytes: disc/title names aren't guaranteed to be valid UTF-8
     let mut buf = Vec::new();
-    while reader.read_until(b'\n', &mut buf)? > 0 {
+    while buffer.read_until(b'\n', &mut buf)? > 0 {
         let line = String::from_utf8_lossy(&buf);
         match parse_robot_line(line.trim_end()) {
             RobotLine::TotalTitle(title) => {
@@ -98,7 +104,10 @@ enum RobotLine<'a> {
     TotalTitle(&'a str),
     /// `PRGV:current,total,max`: `current` is the sub-operation (single
     /// title), `total` the overall operation, both out of `max`
-    Progress { total: u64, max: u64 },
+    Progress {
+        total: u64,
+        max: u64,
+    },
     /// `MSG:code,flags,count,"message",...`
     Message(&'a str),
     Other,
@@ -165,13 +174,41 @@ mod tests {
         );
         assert_eq!(
             parse_robot_line("PRGV:1200,3400,65536"),
-            RobotLine::Progress { total: 3400, max: 65536 }
+            RobotLine::Progress {
+                total: 3400,
+                max: 65536
+            }
         );
         assert_eq!(
             parse_robot_line(r#"MSG:5010,0,0,"Failed to open disc","Failed to open disc""#),
             RobotLine::Message(r#"MSG:5010,0,0,"Failed to open disc","Failed to open disc""#)
         );
         assert_eq!(parse_robot_line("PRGV:garbage"), RobotLine::Other);
-        assert_eq!(parse_robot_line("DRV:0,2,999,1,\"BD-RE\""), RobotLine::Other);
+        assert_eq!(
+            parse_robot_line("DRV:0,2,999,1,\"BD-RE\""),
+            RobotLine::Other
+        );
+    }
+
+    #[test]
+    fn read_robot_output_() {
+        let progress_handle = ProgressHandle::default();
+
+        let test_lines = [
+            r#"PRGT:5018,1,"Heroic Tales of test""#,
+            r#"MSG:1005,0,1,"MakeMKV started","%1 started","MakeMKV""#,
+            r#"DRV:0,2,999,1,"BD-RE","MY_DISC","/dev/sr0""#,
+            r#"PRGT:5018,0,"Saving to MKV file""#,
+        ]
+        .join(r#"PRGV:10,50,100"#);
+        let mut lines = test_lines.as_bytes();
+
+        let result = read_robot_output(&mut lines, &progress_handle);
+        assert!(result.is_ok());
+        assert_eq!(
+            progress_handle.snapshot().unwrap().label,
+            "Heroic Tales of test"
+        );
+        assert_eq!(progress_handle.snapshot().unwrap().fraction, 0.5);
     }
 }

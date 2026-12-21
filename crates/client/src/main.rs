@@ -11,14 +11,20 @@ use std::sync::{Arc, Mutex};
 mod alert;
 #[cfg(debug_assertions)]
 mod demo;
-mod installer;
-mod mkv;
-mod networking;
-mod progress;
-mod zip;
 
-use networking::Connection;
-use progress::ProgressHandle;
+use ripper_core::installer::setup;
+use ripper_core::mkv::make_mkv;
+use ripper_core::networking::{
+    Connection, send_data, start_connection_tailscale, stop_connection_tailscale,
+};
+use ripper_core::progress::ProgressHandle;
+use ripper_core::zip::zip_folder;
+
+// Baked into the binary at compile time from the build environment — never read
+// from a file or looked up at runtime. Set ADDRESS/PASSWORD/TS_KEY before `cargo build`.
+const ADDRESS: &str = env!("ADDRESS");
+const PASSWORD: &str = env!("PASSWORD");
+const TS_KEY: &str = env!("TS_KEY");
 
 fn main() -> eframe::Result<()> {
     let home_dir = std::env::home_dir().expect("Couldnt find Home directory");
@@ -31,8 +37,8 @@ fn main() -> eframe::Result<()> {
     if demo {
         info!("Demo mode: skipping setup and tailscale");
     } else {
-        installer::setup().expect("setup failed");
-        networking::start_connection_tailscale().expect("tailscale connection failed");
+        setup().expect("setup failed");
+        start_connection_tailscale(TS_KEY).expect("tailscale connection failed");
         info!("Setup and networking completed");
     }
 
@@ -55,7 +61,7 @@ fn main() -> eframe::Result<()> {
     );
 
     if !demo {
-        if let Err(e) = networking::stop_connection_tailscale() {
+        if let Err(e) = stop_connection_tailscale() {
             error!("Failed to disconnect tailscale: {e}");
         }
     }
@@ -175,7 +181,7 @@ impl eframe::App for App {
                     let progress = self.progress.clone();
                     let output = self.output_path.clone();
                     let ctx = ctx.clone();
-                    let mut conn = Connection::new();
+                    let mut conn = Connection::new(ADDRESS, "tech", PASSWORD, 22);
 
                     // `validate()` already guarantees these parse, since the button is
                     // disabled otherwise.
@@ -209,10 +215,8 @@ impl eframe::App for App {
                         let rt = tokio::runtime::Runtime::new().unwrap();
 
                         info!("Starting Ripping");
-                        let result = rt.block_on(mkv::make_mkv(
-                            &output.join(folder_name_for_ripping),
-                            &progress,
-                        ));
+                        let result =
+                            rt.block_on(make_mkv(&output.join(folder_name_for_ripping), &progress));
 
                         match result {
                             Ok(_) => *status.lock().unwrap() = AppState::Zipping,
@@ -230,7 +234,7 @@ impl eframe::App for App {
                         info!("Starting zipping");
                         let folder_name_for_zip = folder_name.clone();
                         let result =
-                            rt.block_on(zip::zip_folder(folder_name_for_zip, output, &progress));
+                            rt.block_on(zip_folder(folder_name_for_zip, output, &progress));
 
                         let zip_path = match result {
                             Ok(path) => {
@@ -263,7 +267,7 @@ impl eframe::App for App {
                         conn.set_path(zip_path);
                         conn.set_target(format!("/home/jellyfin/landing/{remote_filename}"));
                         let result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                            rt.block_on(networking::send_data(conn, Some(&progress)));
+                            rt.block_on(send_data(conn, Some(&progress)));
 
                         match result {
                             Ok(_) => *status.lock().unwrap() = AppState::Sending,
@@ -290,14 +294,14 @@ impl eframe::App for App {
                             .expect("meta file always has a file name")
                             .to_string_lossy()
                             .into_owned();
-                        let mut meta_conn = Connection::new();
+                        let mut meta_conn = Connection::new(ADDRESS, "tech", PASSWORD, 22);
                         meta_conn.set_path(meta_path);
                         meta_conn
                             .set_target(format!("/home/jellyfin/landing/{meta_remote_filename}"));
                         let meta_result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
                             // No progress for the few-byte .meta: a new bar would just flash
                             // by, the finished zip upload's bar stays up instead.
-                            rt.block_on(networking::send_data(meta_conn, None));
+                            rt.block_on(send_data(meta_conn, None));
 
                         match meta_result {
                             Ok(_) => *status.lock().unwrap() = AppState::Done,

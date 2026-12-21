@@ -800,12 +800,9 @@ dependencies = [
  "anyhow",
  "eframe",
  "log",
- "russh",
- "russh-sftp",
+ "ripper-core",
  "shared",
  "tokio",
- "zip",
- "zip-extensions",
 ]
 
 [[package]]
@@ -3626,6 +3623,19 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "ripper-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "russh",
+ "russh-sftp",
+ "tokio",
+ "zip",
+ "zip-extensions",
 ]
 
 [[package]]

@@ -14,7 +14,7 @@ use eframe::egui;
 use log::info;
 
 use crate::AppState;
-use crate::progress::{ProgressHandle, Unit};
+use ripper_core::progress::{ProgressHandle, Unit};
 
 const TICK: Duration = Duration::from_millis(100);
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -33,12 +33,33 @@ fn should_fail() -> bool {
 pub fn run(status: Arc<Mutex<AppState>>, progress: ProgressHandle, ctx: egui::Context) {
     info!("Demo mode: simulating rip");
     // makemkv reports a short scan phase before the actual rip
-    simulate(&progress, "Opening DVD disc", Unit::Steps, MAKEMKV_MAX, 4, Hiccup::None);
-    simulate(&progress, "Saving to MKV file", Unit::Steps, MAKEMKV_MAX, 25, Hiccup::None);
+    simulate(
+        &progress,
+        "Opening DVD disc",
+        Unit::Steps,
+        MAKEMKV_MAX,
+        4,
+        Hiccup::None,
+    );
+    simulate(
+        &progress,
+        "Saving to MKV file",
+        Unit::Steps,
+        MAKEMKV_MAX,
+        25,
+        Hiccup::None,
+    );
 
     *status.lock().unwrap() = AppState::Zipping;
     ctx.request_repaint();
-    simulate(&progress, "Zipping files", Unit::Bytes, 38 * GIB, 20, Hiccup::None);
+    simulate(
+        &progress,
+        "Zipping files",
+        Unit::Bytes,
+        38 * GIB,
+        20,
+        Hiccup::None,
+    );
 
     *status.lock().unwrap() = AppState::Sending;
     ctx.request_repaint();

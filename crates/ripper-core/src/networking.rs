@@ -11,12 +11,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::progress::{ProgressHandle, Unit};
 
-// Baked into the binary at compile time from the build environment — never read
-// from a file or looked up at runtime. Set ADDRESS/PASSWORD/TS_KEY before `cargo build`.
-const ADDRESS: &str = env!("ADDRESS");
-const PASSWORD: &str = env!("PASSWORD");
-const TS_KEY: &str = env!("TS_KEY");
-
 pub struct Connection {
     addr: String,
     tcp_port: String,
@@ -27,12 +21,12 @@ pub struct Connection {
 }
 
 impl Connection {
-    pub fn new() -> Connection {
+    pub fn new(address: &str, user: &str, password: &str, port: i32) -> Connection {
         Connection {
-            addr: ADDRESS.to_string(),
-            password: PASSWORD.to_string(),
-            user: "tech".to_string(),
-            tcp_port: "22".to_string(),
+            addr: address.to_string(),
+            password: password.to_string(),
+            user: user.to_string(),
+            tcp_port: port.to_string(),
             target: "".to_string(),
             path: PathBuf::new(),
         }
@@ -64,7 +58,7 @@ impl client::Handler for ClientHandler {
 // Passing --auth-key makes it non-interactive, so up and auth must happen in
 // one call rather than a separate `up` followed by `login --auth-key=...`.
 #[cfg(target_os = "linux")]
-pub fn start_connection_tailscale() -> Result<(), anyhow::Error> {
+pub fn start_connection_tailscale(key: &str) -> Result<(), anyhow::Error> {
     info!("Starting connection to tailscale");
     // `up` errors out instead of silently resetting prefs unless every
     // non-default one — including the operator grant from setup — is
@@ -72,7 +66,7 @@ pub fn start_connection_tailscale() -> Result<(), anyhow::Error> {
     let user = current_user()?;
     run_tailscale(&[
         "up",
-        &format!("--auth-key={}", TS_KEY),
+        &format!("--auth-key={}", key),
         &format!("--operator={user}"),
     ])
 }

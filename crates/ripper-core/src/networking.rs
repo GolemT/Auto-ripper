@@ -1,9 +1,11 @@
+use crate::RipperError;
+use crate::error;
 use log::{debug, error, info};
 use russh::client;
 use russh::client::AuthResult;
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::Arc;
 use tokio::fs::File;
@@ -16,26 +18,16 @@ pub struct Server {
     tcp_port: u16,
     password: String,
     user: String,
-    path: PathBuf,
-    target: String,
 }
 
 impl Server {
-    pub fn new(address: &str, user: &str, password: &str, port: u16, target: String) -> Self {
+    pub fn new(address: &str, user: &str, password: &str, port: u16) -> Self {
         Self {
             addr: address.to_string(),
             password: password.to_string(),
             user: user.to_string(),
             tcp_port: port,
-            target,
-            path: PathBuf::new(),
         }
-    }
-    pub fn set_path(&mut self, path: PathBuf) {
-        self.path = path;
-    }
-    pub fn set_target(&mut self, target: String) {
-        self.target = target;
     }
 }
 
@@ -58,7 +50,7 @@ impl client::Handler for ClientHandler {
 // Passing --auth-key makes it non-interactive, so up and auth must happen in
 // one call rather than a separate `up` followed by `login --auth-key=...`.
 #[cfg(target_os = "linux")]
-pub fn start_connection_tailscale(key: &str) -> Result<(), anyhow::Error> {
+pub fn start_connection_tailscale(key: &str) -> error::Result<()> {
     info!("Starting connection to tailscale");
     // `up` errors out instead of silently resetting prefs unless every
     // non-default one — including the operator grant from setup — is
@@ -72,7 +64,7 @@ pub fn start_connection_tailscale(key: &str) -> Result<(), anyhow::Error> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn start_connection_tailscale(key: &str) -> Result<(), anyhow::Error> {
+pub fn start_connection_tailscale(key: &str) -> error::Result<()> {
     info!("Starting connection to tailscale");
     run_tailscale(&["up", &format!("--auth-key={}", key)])
 }
@@ -80,10 +72,10 @@ pub fn start_connection_tailscale(key: &str) -> Result<(), anyhow::Error> {
 // Ask the OS, not `$USER` — that env var can be stale or overridden by shell
 // config and doesn't necessarily match who's actually running this.
 #[cfg(target_os = "linux")]
-fn current_user() -> Result<String, anyhow::Error> {
+fn current_user() -> error::Result<String> {
     let whoami = Command::new("whoami").output()?;
     if !whoami.status.success() {
-        anyhow::bail!("failed to determine current user");
+        return Err(RipperError::UnknownUser);
     }
     Ok(String::from_utf8_lossy(&whoami.stdout).trim().to_string())
 }
@@ -95,7 +87,7 @@ pub fn ping_server_tailscale(server: Server) -> Output {
         .expect("failed to execute process")
 }
 
-pub fn stop_tailscale_connection() -> Result<(), anyhow::Error> {
+pub fn stop_tailscale_connection() -> error::Result<()> {
     info!("Disconnecting from tailscale");
     run_tailscale(&["down"])
 }
@@ -104,11 +96,16 @@ pub fn stop_tailscale_connection() -> Result<(), anyhow::Error> {
 // control of the daemon at setup time, so plain `tailscale` calls work here
 // with no elevation.
 #[cfg(target_os = "linux")]
-fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
+fn run_tailscale(args: &[&str]) -> error::Result<()> {
     let output = Command::new("tailscale").args(args).output()?;
     if !output.status.success() {
+        use crate::RipperError;
+
         let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("tailscale {} failed: {stderr}", args.join(" "));
+        return Err(RipperError::Tailscale {
+            args: args.join(" "),
+            detail: stderr.into(),
+        });
     }
     Ok(())
 }
@@ -122,7 +119,7 @@ fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
 // powershell's own exit code mirror tailscale.exe's — `-Wait` alone only
 // confirms Start-Process launched it, not whether it succeeded.
 #[cfg(target_os = "windows")]
-fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
+fn run_tailscale(args: &[&str]) -> error::Result<()> {
     let arg_list = args
         .iter()
         .map(|a| format!("'{a}'"))
@@ -138,7 +135,10 @@ fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
         .status()?;
 
     if !status.success() {
-        anyhow::bail!("tailscale {} failed: {status}", args.join(" "));
+        return Err(RipperError::Tailscale {
+            args: args.join(" "),
+            detail: format!("tailscale failed: {}", status),
+        });
     }
     Ok(())
 }
@@ -146,9 +146,9 @@ fn run_tailscale(args: &[&str]) -> Result<(), anyhow::Error> {
 pub async fn send_data(
     server: &Server,
     local: &Path,
-    remote: &String,
+    remote: &str,
     progress: &ProgressHandle,
-) -> anyhow::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+) -> error::Result<()> {
     let config = Arc::new(client::Config::default());
     let addr = format!("{}:{}", server.addr, server.tcp_port);
 
@@ -171,10 +171,9 @@ pub async fn send_data(
                 "authentication failed (remaining methods: {:?}, partial: {})",
                 remaining_methods, partial_success
             );
-            return Err(Box::from(format!(
-                "authentication failed (remaining methods: {:?}, partial: {})",
-                remaining_methods, partial_success
-            )));
+            return Err(RipperError::AuthFailed {
+                user: server.user.clone(),
+            });
         }
     }
 
@@ -186,9 +185,8 @@ pub async fn send_data(
     let mut local_file = File::open(&local).await?;
     let size = local_file.metadata().await?.len();
     let mut remote_file = sftp.create(remote).await?;
-    info!("Uploading {} to {}", server.path.display(), server.target);
-    let file_name = server
-        .path
+    info!("Uploading {} to {remote}", local.display());
+    let file_name = local
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();

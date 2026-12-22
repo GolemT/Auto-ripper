@@ -1,18 +1,14 @@
-use anyhow::anyhow;
+use crate::RipperError;
+use crate::error::Result;
 use log::{debug, error, info};
 use std::fs::{create_dir, read_dir};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use anyhow::Ok;
-
 use crate::progress::{ProgressHandle, Unit};
 
-pub async fn make_mkv(
-    folder_path: &PathBuf,
-    progress: &ProgressHandle,
-) -> Result<(), anyhow::Error> {
+pub async fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Result<()> {
     info!("Creating mkv files");
     let mut cmd = get_command(folder_path)?;
     // makemkv writes everything (progress and diagnostics) to stdout in robot mode
@@ -23,10 +19,14 @@ pub async fn make_mkv(
     progress.start("Ripping disc", Unit::Steps);
     let mut child = cmd.spawn()?;
 
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| anyhow!("makemkv stdout was not piped"))?;
+    let stdout = match child.stdout.take() {
+        Some(x) => x,
+        None => {
+            return Err(RipperError::MakeMkvFailed {
+                messages: "makemkv stdout was not piped".into(),
+            });
+        }
+    };
     let mut reader: BufReader<std::process::ChildStdout> = BufReader::new(stdout);
     let messages = read_robot_output(&mut reader, progress);
     if messages.is_err() {
@@ -48,17 +48,18 @@ pub async fn make_mkv(
                     "makeMKV exited successfully but produced no files in {}",
                     folder_path.display()
                 );
-                return Err(anyhow!(
-                    "makeMKV exited successfully but produced no files in {}",
-                    folder_path.display()
-                ));
+                return Err(RipperError::NoOutput {
+                    path: folder_path.clone(),
+                });
             }
             return Ok(());
         }
         false => {
             let messages = messages.join("\n");
             error!("makeMKV ran into an error: {messages}");
-            return Err(anyhow!("makemkvcon failed: {messages}"));
+            return Err(RipperError::MakeMkvFailed {
+                messages: format!("makemkvcon failed: {}", messages),
+            });
         }
     }
 }
@@ -66,10 +67,7 @@ pub async fn make_mkv(
 /// Streams makemkv's robot-mode stdout until it exits, feeding `PRGV`
 /// progress lines into `progress` and returning all `MSG` lines for error
 /// reporting.
-fn read_robot_output(
-    buffer: &mut impl BufRead,
-    progress: &ProgressHandle,
-) -> Result<Vec<String>, anyhow::Error> {
+fn read_robot_output(buffer: &mut impl BufRead, progress: &ProgressHandle) -> Result<Vec<String>> {
     let mut messages = Vec::new();
     let mut stage_title = String::new();
     // Read raw bytes: disc/title names aren't guaranteed to be valid UTF-8
@@ -133,7 +131,7 @@ fn parse_robot_line(line: &str) -> RobotLine<'_> {
 
 // Get the mkv creation command based on the target os. Needed since we get different install methods
 #[cfg(target_os = "linux")]
-fn get_command(folder_name: &PathBuf) -> Result<Command, anyhow::Error> {
+fn get_command(folder_name: &PathBuf) -> Result<Command> {
     create_dir(&folder_name)?;
     debug!("Created staging directory: {}", folder_name.display());
     let mut cmd = Command::new("flatpak");
@@ -146,12 +144,13 @@ fn get_command(folder_name: &PathBuf) -> Result<Command, anyhow::Error> {
 }
 
 #[cfg(target_os = "windows")]
-fn get_command(folder_name: &PathBuf) -> Result<Command, anyhow::Error> {
+fn get_command(folder_name: &PathBuf) -> Result<Command> {
     const MAKEMKV_PATH: &str = r"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe";
     if !std::path::Path::new(MAKEMKV_PATH).exists() {
-        return Err(anyhow!(
-            "MakeMKV not found at {MAKEMKV_PATH} — is it installed?"
-        ));
+        return Err(RipperError::Install {
+            package: "makeMKV",
+            detail: format!("MakeMKV not found at {} — is it installed?", MAKEMKV_PATH),
+        });
     }
     create_dir(&folder_name)?;
     debug!("Created staging directory: {}", folder_name.display());

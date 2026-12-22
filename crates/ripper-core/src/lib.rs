@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+pub mod error;
 pub mod installer;
 pub mod mkv;
 pub mod networking;
@@ -9,6 +10,7 @@ pub mod zip;
 use networking::Server;
 use progress::ProgressHandle;
 
+pub use self::error::{Result, RipperError};
 pub use self::zip::zip_folder;
 
 pub struct Job {
@@ -36,12 +38,17 @@ impl Job {
         self.output_dir.join(format!("{}.zip", self.name))
     }
 
-    pub async fn run_stage(&self, stage: Stage, progress: &ProgressHandle) -> anyhow::Result<()> {
+    /// Full remote file path of the uploaded archive; `remote_dir` is only the folder.
+    fn remote_zip_path(&self) -> String {
+        format!("{}/{}.zip", self.remote_dir.trim_end_matches('/'), self.name)
+    }
+
+    pub async fn run_stage(&self, stage: Stage, progress: &ProgressHandle) -> error::Result<()> {
         match stage {
             Stage::Rip => mkv::make_mkv(&self.rip_dir(), &progress).await?,
             Stage::Zip => zip::zip_folder(&self.rip_dir(), &self.zip_path(), &progress).await?,
             Stage::Send => {
-                networking::send_data(&self.server, &self.zip_path(), &self.remote_dir, &progress)
+                networking::send_data(&self.server, &self.zip_path(), &self.remote_zip_path(), progress)
                     .await?
             }
         };
@@ -52,12 +59,15 @@ impl Job {
         &self,
         progress: &ProgressHandle,
         on_stage: impl Fn(Stage),
-    ) -> anyhow::Result<()> {
+    ) -> error::Result<()> {
         for stage in Stage::ALL {
             on_stage(stage);
             self.run_stage(stage, progress)
                 .await
-                .with_context(|| format!("{stage:?} failed"))?; // use anyhow::Context
+                .map_err(|e| RipperError::Stage {
+                    stage,
+                    source: Box::new(e),
+                })?;
         }
         Ok(())
     }

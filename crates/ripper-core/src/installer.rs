@@ -1,17 +1,18 @@
-use anyhow::anyhow;
+use crate::error;
+use crate::error::RipperError;
 #[cfg(target_os = "windows")]
 use log::debug;
 use log::{error, info};
 use std::process::Command;
 
-pub fn setup() -> Result<(), anyhow::Error> {
+pub fn setup() -> error::Result<()> {
     info!("Starting with Setup");
     install_dependencies()?;
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
-fn install_dependencies() -> Result<(), anyhow::Error> {
+fn install_dependencies() -> error::Result<()> {
     if is_tailscale_installed() {
         info!("Tailscale already installed, skipping");
     } else {
@@ -26,7 +27,10 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 
         if !tailscale_status.success() {
             error!("Error installing tailscale: {tailscale_status}");
-            return Err(anyhow!("Error installing tailscale ({tailscale_status})"));
+            return Err(RipperError::Install {
+                package: "tailscale",
+                detail: format!("Error installing tailscale ({})", tailscale_status),
+            });
         }
     }
 
@@ -44,7 +48,10 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
         if !make_mkv_output.status.success() {
             let stderr = String::from_utf8_lossy(&make_mkv_output.stderr);
             error!("Error installing makeMKV: {stderr}");
-            return Err(anyhow!("Error installing makeMKV: {stderr}"));
+            return Err(RipperError::Install {
+                package: "makeMKV",
+                detail: format!("Error installing makeMKV: {}", stderr),
+            });
         }
     }
 
@@ -57,23 +64,25 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 // runtime. Idempotent, so it's safe (and necessary) to call on every
 // setup() run, including for installs that predate this.
 #[cfg(target_os = "linux")]
-fn grant_tailscale_operator() -> Result<(), anyhow::Error> {
+fn grant_tailscale_operator() -> error::Result<()> {
     // Ask the OS, not `$USER` — that env var can be stale or overridden by
     // shell config and doesn't necessarily match who's actually running this.
     let whoami = Command::new("whoami").output()?;
     if !whoami.status.success() {
-        return Err(anyhow!("Failed to determine current user"));
+        return Err(RipperError::UnknownUser);
     }
     let user = String::from_utf8_lossy(&whoami.stdout).trim().to_string();
     info!("Granting {user} tailscale operator permissions");
     // `.status()`: needs a real TTY for sudo's password prompt.
-    let status = Command::new("sudo")
-        .args(["tailscale", "set", &format!("--operator={user}")])
-        .status()?;
+    let args = ["tailscale", "set", &format!("--operator={user}")];
+    let status = Command::new("sudo").args(args).status()?;
 
     if !status.success() {
         error!("Failed to set tailscale operator: {status}");
-        return Err(anyhow!("Failed to grant tailscale operator permissions"));
+        return Err(RipperError::Tailscale {
+            args: args.join(" "),
+            detail: "Failed to grant tailscale operator permissions".into(),
+        });
     }
 
     Ok(())
@@ -103,7 +112,7 @@ fn is_makemkv_installed() -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn install_dependencies() -> Result<(), anyhow::Error> {
+fn install_dependencies() -> error::Result<()> {
     if is_tailscale_installed() {
         info!("Tailscale already installed, skipping");
     } else {
@@ -121,7 +130,10 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 
         if !download_status.success() {
             error!("{download_status}");
-            return Err(anyhow!("Tailscale download failed"));
+            return Err(RipperError::Install {
+                package: "tailscale",
+                detail: "Tailscale download failed".into(),
+            });
         }
 
         info!("Installing tailscale");
@@ -137,7 +149,10 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
 
         if !status.success() {
             error!("{status}");
-            return Err(anyhow!("Tailscale install failed"));
+            return Err(RipperError::Install {
+                package: "tailscale",
+                detail: format!("Tailscale install failed: {]", status),
+            });
         }
 
         debug!("Cleaning up installer at {}", msi_path.display());
@@ -155,7 +170,10 @@ fn install_dependencies() -> Result<(), anyhow::Error> {
         if !make_mkv_output.status.success() {
             let stderr = String::from_utf8_lossy(&make_mkv_output.stderr);
             error!("Error installing makeMKV: {stderr}");
-            return Err(anyhow!("Error installing makeMKV: {stderr}"));
+            return Err(RipperError::Install {
+                package: "makeMKV",
+                detail: format!("makeMKV install failed: {]", stderr),
+            });
         }
     }
 

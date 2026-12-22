@@ -14,6 +14,7 @@ use eframe::egui;
 use log::info;
 
 use crate::AppState;
+use ripper_core::Stage;
 use ripper_core::progress::{ProgressHandle, Unit};
 
 const TICK: Duration = Duration::from_millis(100);
@@ -50,7 +51,7 @@ pub fn run(status: Arc<Mutex<AppState>>, progress: ProgressHandle, ctx: egui::Co
         Hiccup::None,
     );
 
-    *status.lock().unwrap() = AppState::Zipping;
+    *status.lock().unwrap() = AppState::Running(Stage::Zip);
     ctx.request_repaint();
     simulate(
         &progress,
@@ -61,7 +62,7 @@ pub fn run(status: Arc<Mutex<AppState>>, progress: ProgressHandle, ctx: egui::Co
         Hiccup::None,
     );
 
-    *status.lock().unwrap() = AppState::Sending;
+    *status.lock().unwrap() = AppState::Running(Stage::Send);
     ctx.request_repaint();
     let hiccup = if should_fail() {
         Hiccup::AbortAt(0.6)

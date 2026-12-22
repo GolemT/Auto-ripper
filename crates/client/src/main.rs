@@ -1,7 +1,6 @@
 #![windows_subsystem = "windows"]
 
 use eframe::egui;
-use eframe::egui::scroll_area::State;
 use log::{error, info};
 use shared::{ArchiveMetadata, ContentType, Movie, Show, create_meta_file, init_logging};
 use std::fmt::Display;
@@ -14,12 +13,10 @@ mod alert;
 mod demo;
 
 use ripper_core::installer::setup;
-use ripper_core::mkv::make_mkv;
 use ripper_core::networking::{
-    Connection, Server, send_data, start_connection_tailscale, stop_connection_tailscale,
+    Server, send_data, start_connection_tailscale, stop_tailscale_connection,
 };
 use ripper_core::progress::ProgressHandle;
-use ripper_core::zip::zip_folder;
 use ripper_core::{Job, Stage};
 
 // Baked into the binary at compile time from the build environment — never read
@@ -27,6 +24,8 @@ use ripper_core::{Job, Stage};
 const ADDRESS: &str = env!("ADDRESS");
 const PASSWORD: &str = env!("PASSWORD");
 const TS_KEY: &str = env!("TS_KEY");
+
+const REMOTE_DIR: &str = "/home/jellyfin/landing";
 
 fn main() -> eframe::Result<()> {
     let home_dir = std::env::home_dir().expect("Couldnt find Home directory");
@@ -63,7 +62,7 @@ fn main() -> eframe::Result<()> {
     );
 
     if !demo {
-        if let Err(e) = stop_connection_tailscale() {
+        if let Err(e) = stop_tailscale_connection() {
             error!("Failed to disconnect tailscale: {e}");
         }
     }
@@ -109,10 +108,7 @@ impl eframe::App for App {
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            let busy = matches!(
-                *self.status.lock().unwrap(),
-                AppState::Ripping | AppState::Zipping | AppState::Sending
-            );
+            let busy = matches!(*self.status.lock().unwrap(), AppState::Running(_));
             // Also while the worker exists: it sets its final state just
             // before exiting, and without a repaint after that the finished
             // thread (and the alert above) would go unnoticed until the
@@ -175,21 +171,24 @@ impl eframe::App for App {
                     .add_enabled(can_start, egui::Button::new("Start Rip"))
                     .clicked()
                 {
-                    *self.status.lock().unwrap() = AppState::Ripping;
+                    *self.status.lock().unwrap() = AppState::Running(Stage::Rip);
                     self.progress.clear();
 
-                    let folder_name_for_ripping = folder_name.clone();
                     let status = self.status.clone();
                     let progress = self.progress.clone();
                     let output = self.output_path.clone();
                     let ctx = ctx.clone();
-                    let mut server = Server::new(ADDRESS, "tech", PASSWORD, 22);
+                    // The server watches the landing folder for `<name>.zip.meta`,
+                    // so it must be uploaded after (and named after) the zip.
+                    let meta_file_name = format!("{folder_name}.zip.meta");
+                    let meta_path = output.join(&meta_file_name);
+                    let meta_remote = format!("{REMOTE_DIR}/{meta_file_name}");
 
                     let job = Job::new(
                         folder_name,
                         output,
-                        String::from("/home/jellyfin/landing"),
-                        server,
+                        String::from(REMOTE_DIR),
+                        Server::new(ADDRESS, "tech", PASSWORD, 22),
                     );
 
                     // `validate()` already guarantees these parse, since the button is
@@ -228,11 +227,13 @@ impl eframe::App for App {
                             *status.lock().unwrap() = AppState::Running(stage);
                             ctx.request_repaint();
                         }));
-                        *status.lock().unwrap() = match result {
-                            Ok(()) => AppState::Done,
-                            Err(e) => AppState::Error(format!("{e:#}")),
-                        };
-                        ctx.request_repaint();
+                        if let Err(e) = result {
+                            let msg = error_chain(&e);
+                            error!("{msg}");
+                            *status.lock().unwrap() = AppState::Error(msg);
+                            ctx.request_repaint();
+                            return;
+                        }
 
                         info!("Writing metadata file");
                         if let Err(e) = create_meta_file(&meta_path, &metadata) {
@@ -243,27 +244,17 @@ impl eframe::App for App {
                         }
 
                         info!("Sending metadata file");
-                        let meta_remote_filename = meta_path
-                            .file_name()
-                            .expect("meta file always has a file name")
-                            .to_string_lossy()
-                            .into_owned();
-                        let mut meta_conn = Connection::new(ADDRESS, "tech", PASSWORD, 22);
-                        meta_conn.set_path(meta_path);
-                        meta_conn
-                            .set_target(format!("/home/jellyfin/landing/{meta_remote_filename}"));
-                        let meta_result: Result<(), Box<dyn std::error::Error + Send + Sync>> =
-                            rt.block_on(send_data(meta_conn, &progress));
+                        let result =
+                            rt.block_on(send_data(&job.server, &meta_path, &meta_remote, &progress));
 
-                        match meta_result {
-                            Ok(_) => *status.lock().unwrap() = AppState::Done,
-                            Err(e) => {
-                                *status.lock().unwrap() =
-                                    AppState::Error(format!("Error sending metadata: {e}"));
-                                error!("{e}");
-                                return;
-                            }
-                        };
+                        if let Err(e) = result {
+                            let msg = format!("Error sending metadata: {}", error_chain(&e));
+                            error!("{msg}");
+                            *status.lock().unwrap() = AppState::Error(msg);
+                            ctx.request_repaint();
+                            return;
+                        }
+                        *status.lock().unwrap() = AppState::Done;
                         info!("Ripping Prozess finished successfully!");
                         ctx.request_repaint();
                     }));
@@ -352,6 +343,18 @@ impl App {
 
         errors
     }
+}
+
+/// `RipperError`'s Display only shows the outermost message ("Send stage
+/// failed"); the actual cause sits in its `source()` chain.
+fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut msg = e.to_string();
+    let mut source = e.source();
+    while let Some(cause) = source {
+        msg.push_str(&format!(": {cause}"));
+        source = cause.source();
+    }
+    msg
 }
 
 fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {

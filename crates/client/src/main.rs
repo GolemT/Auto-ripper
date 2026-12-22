@@ -1,27 +1,27 @@
 #![windows_subsystem = "windows"]
 
-use log::{error, info};
+use log::error;
 use shared::init_logging;
 use std::fs::create_dir;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 mod alert;
 mod app;
 mod config;
+mod dashboard;
 #[cfg(debug_assertions)]
 mod demo;
 mod form;
+mod settings;
 mod state;
 mod worker;
 
-use ripper_core::installer::setup;
-use ripper_core::networking::{start_connection_tailscale, stop_tailscale_connection};
-use ripper_core::progress::ProgressHandle;
+use ripper_core::networking::stop_tailscale_connection;
 
-use crate::app::App;
+use crate::app::{App, Screen};
 use crate::config::Config;
-use crate::form::Form;
-use crate::state::AppState;
+use crate::settings::SettingsForm;
 
 fn main() -> eframe::Result<()> {
     let home_dir = std::env::home_dir().expect("Couldnt find Home directory");
@@ -30,26 +30,23 @@ fn main() -> eframe::Result<()> {
         create_dir(&output_path).expect("Failed to create staging directory");
     }
     init_logging(Some(&output_path)).expect("Logging initialisation errored");
-    let app = App {
-        form: Form::default(),
-        config: Config::default(),
-        output_path,
-        status: Arc::new(Mutex::new(AppState::Idle)),
-        progress: ProgressHandle::default(),
-        worker: None,
-    };
     let demo = demo_mode();
-    if demo {
-        info!("Demo mode: skipping setup and tailscale");
-    } else {
-        setup().expect("setup failed");
-        start_connection_tailscale(&app.config.tailscale_auth_key)
-            .expect("tailscale connection failed");
-        info!("Setup and networking completed");
-    }
+
+    let tailscale_up = Arc::new(AtomicBool::new(false));
+    let screen = match Config::load() {
+        Ok(Some(config)) => Screen::start_setup(config, demo, tailscale_up.clone()),
+        Ok(None) => Screen::Settings(SettingsForm::default()),
+        Err(e) => Screen::Settings(SettingsForm::default().with_error(format!("{e:#}"))),
+    };
+    let app = App {
+        screen,
+        demo,
+        tailscale_up: tailscale_up.clone(),
+        output_path,
+    };
 
     let run_result = eframe::run_native(
-        "Movie Ripper",
+        "Auto-Ripper",
         eframe::NativeOptions::default(),
         Box::new(|_cc| Ok(Box::new(app))),
     );

@@ -10,3 +10,6 @@ anyhow = "1.0.104"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "fs", "io-util"] }
 eframe = "0.29"
 log = "0.4.34"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+directories = "6.0.0"

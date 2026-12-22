@@ -14,6 +14,7 @@ use eframe::egui;
 use log::info;
 
 use crate::state::AppState;
+use crate::update::Release;
 use ripper_core::Stage;
 use ripper_core::progress::{ProgressHandle, Unit};
 
@@ -92,6 +93,27 @@ enum Hiccup {
     StallAt(f64),
     /// Give up at this fraction.
     AbortAt(f64),
+}
+
+/// Stands in for the GitLab check: always finds the next minor version.
+pub fn check_update() -> anyhow::Result<Option<Release>> {
+    info!("Demo mode: simulating update check");
+    sleep(Duration::from_secs(1));
+    let mut version = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
+    version.minor += 1;
+    version.patch = 0;
+    Ok(Some(Release::demo(version)))
+}
+
+/// Stands in for download, checksum and swap. Replaces nothing; with
+/// `AUTO_RIPPER_DEMO=error` it fails like a checksum mismatch would.
+pub fn install_update(release: &Release) -> anyhow::Result<()> {
+    info!("Demo mode: simulating update to v{}", release.version());
+    sleep(Duration::from_secs(3));
+    if should_fail() {
+        anyhow::bail!("Checksum mismatch (demo mode simulated failure)");
+    }
+    Ok(())
 }
 
 /// Advances a fresh stage from 0 to `total` over roughly `seconds`, with a

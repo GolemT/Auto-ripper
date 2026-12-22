@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+use log::{debug, warn};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 pub mod error;
 pub mod installer;
@@ -38,6 +40,17 @@ impl Job {
         self.output_dir.join(format!("{}.zip", self.name))
     }
 
+    /// Local metadata file. The server watches for `<name>.zip.meta`, so the
+    /// name must stay in step with the archive's.
+    pub fn meta_path(&self) -> PathBuf {
+        self.output_dir.join(format!("{}.zip.meta", self.name))
+    }
+
+    /// Full remote file path of the metadata file.
+    pub fn remote_meta_path(&self) -> String {
+        format!("{}.meta", self.remote_zip_path())
+    }
+
     /// Full remote file path of the uploaded archive; `remote_dir` is only the folder.
     fn remote_zip_path(&self) -> String {
         format!(
@@ -69,6 +82,7 @@ impl Job {
         progress: &ProgressHandle,
         on_stage: impl Fn(Stage),
     ) -> error::Result<()> {
+        self.prepare()?;
         for stage in Stage::ALL {
             on_stage(stage);
             self.run_stage(stage, progress)
@@ -80,6 +94,65 @@ impl Job {
         }
         Ok(())
     }
+
+    /// Gives a run a clean slate: whatever an earlier, failed run with the
+    /// same name left behind (MKVs, archive, metadata) is removed first, so
+    /// it can neither block the rip nor end up in the new archive.
+    fn prepare(&self) -> error::Result<()> {
+        // Everything below gets deleted, so the name must not be able to
+        // point anywhere but a direct child of `output_dir`.
+        if !is_single_folder_name(&self.name) {
+            return Err(RipperError::InvalidJobName {
+                name: self.name.clone(),
+            });
+        }
+        for path in self.local_artifacts() {
+            if remove_if_exists(&path)? {
+                debug!("Removed leftover {}", path.display());
+            }
+        }
+        std::fs::create_dir_all(self.rip_dir())?;
+        Ok(())
+    }
+
+    /// Removes this job's local files after a successful run. Best effort:
+    /// the data already reached the server, so a failure here only logs.
+    pub fn cleanup(&self) {
+        if !is_single_folder_name(&self.name) {
+            warn!("Not cleaning up job with invalid name {:?}", self.name);
+            return;
+        }
+        for path in self.local_artifacts() {
+            if let Err(e) = remove_if_exists(&path) {
+                warn!("Failed to remove {}: {e}", path.display());
+            }
+        }
+    }
+
+    fn local_artifacts(&self) -> [PathBuf; 3] {
+        [self.rip_dir(), self.zip_path(), self.meta_path()]
+    }
+}
+
+/// True if `name` is exactly one plain path component, i.e. no separators,
+/// no `..`/`.`, not absolute and not empty.
+fn is_single_folder_name(name: &str) -> bool {
+    let mut components = Path::new(name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    )
+}
+
+/// Deletes a file or a whole directory. Returns whether anything was there.
+fn remove_if_exists(path: &Path) -> io::Result<bool> {
+    let result = match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    result.map(|()| true)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,4 +165,85 @@ pub enum Stage {
 impl Stage {
     // helper function so we can easily iterate over each stage
     pub const ALL: [Stage; 3] = [Stage::Rip, Stage::Zip, Stage::Send];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn job(output_dir: &Path, name: &str) -> Job {
+        Job::new(
+            name.to_string(),
+            output_dir.to_path_buf(),
+            "/remote".to_string(),
+            Server::new("localhost", "user", "password", 22),
+        )
+    }
+
+    #[test]
+    fn single_folder_names() {
+        assert!(is_single_folder_name("m_inception_2010"));
+        assert!(!is_single_folder_name(""));
+        assert!(!is_single_folder_name(".."));
+        assert!(!is_single_folder_name("."));
+        assert!(!is_single_folder_name("a/b"));
+        assert!(!is_single_folder_name("../escape"));
+        assert!(!is_single_folder_name("/etc"));
+    }
+
+    #[test]
+    fn prepare_replaces_leftovers_of_a_failed_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let job = job(tmp.path(), "m_test_2024");
+        fs::create_dir_all(job.rip_dir()).unwrap();
+        fs::write(job.rip_dir().join("old_t00.mkv"), b"stale").unwrap();
+        fs::write(job.zip_path(), b"stale").unwrap();
+        fs::write(job.meta_path(), b"stale").unwrap();
+
+        job.prepare().unwrap();
+
+        assert!(job.rip_dir().is_dir());
+        assert_eq!(fs::read_dir(job.rip_dir()).unwrap().count(), 0);
+        assert!(!job.zip_path().exists());
+        assert!(!job.meta_path().exists());
+    }
+
+    #[test]
+    fn prepare_rejects_names_outside_output_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let output = tmp.path().join("staging");
+        fs::create_dir_all(&output).unwrap();
+        let sibling = tmp.path().join("keep.txt");
+        fs::write(&sibling, b"keep").unwrap();
+
+        let result = job(&output, "..").prepare();
+
+        assert!(matches!(result, Err(RipperError::InvalidJobName { .. })));
+        assert!(sibling.exists());
+    }
+
+    #[test]
+    fn cleanup_removes_all_local_artifacts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let job = job(tmp.path(), "m_test_2024");
+        fs::create_dir_all(job.rip_dir()).unwrap();
+        fs::write(job.rip_dir().join("t00.mkv"), b"movie").unwrap();
+        fs::write(job.zip_path(), b"zip").unwrap();
+        fs::write(job.meta_path(), b"{}").unwrap();
+
+        job.cleanup();
+
+        assert!(!job.rip_dir().exists());
+        assert!(!job.zip_path().exists());
+        assert!(!job.meta_path().exists());
+        assert!(tmp.path().exists());
+    }
+
+    #[test]
+    fn remote_paths_match_server_expectations() {
+        let job = job(Path::new("/staging"), "m_test_2024");
+        assert_eq!(job.remote_zip_path(), "/remote/m_test_2024.zip");
+        assert_eq!(job.remote_meta_path(), "/remote/m_test_2024.zip.meta");
+    }
 }

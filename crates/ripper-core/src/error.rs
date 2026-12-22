@@ -41,6 +41,11 @@ pub enum RipperError {
         detail: String,
     },
 
+    #[error(
+        "invalid job name {name:?}: must be a single folder name, without path separators or `..`"
+    )]
+    InvalidJobName { name: String },
+
     #[error("{stage:?} stage failed")]
     Stage {
         stage: Stage,

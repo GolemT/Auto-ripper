@@ -7,15 +7,12 @@ use ripper_core::networking::send_data;
 use ripper_core::{Job, progress::ProgressHandle};
 use shared::ArchiveMetadata;
 use shared::create_meta_file;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 pub fn spawn(
     job: Job,
     metadata: ArchiveMetadata,
-    meta_path: PathBuf,
-    meta_remote: String,
     status: Arc<Mutex<AppState>>,
     progress: ProgressHandle,
     ctx: egui::Context,
@@ -41,6 +38,7 @@ pub fn spawn(
             return;
         }
 
+        let meta_path = job.meta_path();
         info!("Writing metadata file");
         if let Err(e) = create_meta_file(&meta_path, &metadata) {
             *status.lock().unwrap() = AppState::Error(format!("Error writing metadata: {e}"));
@@ -49,7 +47,12 @@ pub fn spawn(
         }
 
         info!("Sending metadata file");
-        let result = rt.block_on(send_data(&job.server, &meta_path, &meta_remote, &progress));
+        let result = rt.block_on(send_data(
+            &job.server,
+            &meta_path,
+            &job.remote_meta_path(),
+            &progress,
+        ));
 
         if let Err(e) = result {
             let msg = format!("Error sending metadata: {}", error_chain(&e));
@@ -58,8 +61,11 @@ pub fn spawn(
             ctx.request_repaint();
             return;
         }
+        info!("Ripping Prozess finished successfully, removing local files");
+        // Best effort: everything is on the server now, so a failure to
+        // delete only gets logged and the run still counts as done.
+        job.cleanup();
         *status.lock().unwrap() = AppState::Done;
-        info!("Ripping Prozess finished successfully!");
         ctx.request_repaint();
     })
 }

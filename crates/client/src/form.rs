@@ -60,7 +60,7 @@ impl Form {
 
     /// Builds the staging folder name, e.g. "s_sherlock_2010_Disk1" or "m_inception_2010"
     pub fn preview_folder_name(&self) -> String {
-        let slug = self.title.trim().to_lowercase().replace(' ', "_");
+        let slug = slugify(&self.title);
         match self.content_type {
             ContentType::Movie => format!("m_{slug}_{}", self.release_year.trim()),
             ContentType::Show => format!(
@@ -114,6 +114,21 @@ impl Form {
     }
 }
 
+/// Turns a title into a folder-name-safe slug: lowercase letters and digits,
+/// everything else collapsed into single `_`. Keeps `/`, `..`, `:` and the
+/// like out of the staging folder name, which also gets deleted after a run.
+fn slugify(title: &str) -> String {
+    let mut slug = String::new();
+    for c in title.trim().to_lowercase().chars() {
+        if c.is_alphanumeric() {
+            slug.push(c);
+        } else if !slug.is_empty() && !slug.ends_with('_') {
+            slug.push('_');
+        }
+    }
+    slug.trim_end_matches('_').to_string()
+}
+
 /// Helper function for parsing numbers
 fn parse_number(value: &str, name: &str, errors: &mut Vec<String>) -> Option<i32> {
     let value = value.trim();
@@ -133,6 +148,18 @@ fn parse_number(value: &str, name: &str, errors: &mut Vec<String>) -> Option<i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slugify_keeps_names_path_safe() {
+        assert_eq!(slugify("Inception"), "inception");
+        assert_eq!(slugify("  Hellsing Ultimate  "), "hellsing_ultimate");
+        assert_eq!(
+            slugify("AC/DC: Live at River Plate"),
+            "ac_dc_live_at_river_plate"
+        );
+        assert_eq!(slugify("../../etc"), "etc");
+        assert_eq!(slugify("Amélie"), "amélie");
+    }
 
     #[test]
     fn parse_number_accepts_number() {

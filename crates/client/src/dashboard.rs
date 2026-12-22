@@ -34,6 +34,11 @@ impl Dashboard {
         }
     }
 
+    /// A rip is running, or its worker hasn't been collected yet.
+    pub fn is_busy(&self) -> bool {
+        self.worker.is_some() || matches!(*self.status.lock().unwrap(), AppState::Running(_))
+    }
+
     pub fn render(&mut self, ui: &mut egui::Ui, ctx: &Context) {
         if self.worker.as_ref().is_some_and(|h| h.is_finished()) {
             // unwrap: we just confirmed `worker` is `Some` above
@@ -71,11 +76,6 @@ impl Dashboard {
             let progress = self.progress.clone();
             let output = self.output_path.clone();
             let ctx = ctx.clone();
-            // The server watches the landing folder for `<name>.zip.meta`,
-            // so it must be uploaded after (and named after) the zip.
-            let meta_file_name = format!("{folder_name}.zip.meta");
-            let meta_path = output.join(&meta_file_name);
-            let meta_remote = format!("{}/{}", self.config.remote_dir, meta_file_name);
             let Ok(metadata) = self.form.parse() else {
                 // Starting the job without this function shouldnt really be possible so we can just return
                 return;
@@ -90,15 +90,7 @@ impl Dashboard {
 
             *self.status.lock().unwrap() = AppState::Running(Stage::Rip);
             self.progress.clear();
-            self.worker = Some(worker::spawn(
-                job,
-                metadata,
-                meta_path,
-                meta_remote,
-                status,
-                progress,
-                ctx,
-            ));
+            self.worker = Some(worker::spawn(job, metadata, status, progress, ctx));
         }
         if busy {
             ui.spinner();

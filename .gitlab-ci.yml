@@ -118,4 +118,4 @@ release:
       --ref "$CI_COMMIT_SHA"
       --name "$RELEASE_TAG"
       --notes "Automated release $RELEASE_TAG"
-      --assets-links "[{\"name\":\"auto-ripper-linux-x86_64\",\"url\":\"$PACKAGE_REGISTRY_URL/auto-ripper-linux-x86_64\",\"link_type\":\"package\"},{\"name\":\"auto-ripper-windows-x86_64.exe\",\"url\":\"$PACKAGE_REGISTRY_URL/auto-ripper-windows-x86_64.exe\",\"link_type\":\"package\"},{\"name\":\"SHA265SUMS\",\"url\":\"$PACKAGE_REGISTRY_URL/SHA256SUMS\",\"link_type\":\"other\"}]"
+      --assets-links "[{\"name\":\"auto-ripper-linux-x86_64\",\"url\":\"$PACKAGE_REGISTRY_URL/auto-ripper-linux-x86_64\",\"link_type\":\"package\"},{\"name\":\"auto-ripper-windows-x86_64.exe\",\"url\":\"$PACKAGE_REGISTRY_URL/auto-ripper-windows-x86_64.exe\",\"link_type\":\"package\"},{\"name\":\"SHA256SUMS\",\"url\":\"$PACKAGE_REGISTRY_URL/SHA256SUMS\",\"link_type\":\"other\"}]"

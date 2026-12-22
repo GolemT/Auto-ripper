@@ -81,7 +81,10 @@ pub fn take_captured_logs() -> Vec<String> {
 }
 
 pub fn initialize_file_logging(output_path: &Path) -> Result<(), anyhow::Error> {
-    let config = ConfigBuilder::new().add_filter_allow_str("client").build();
+    let config = ConfigBuilder::new()
+        .add_filter_allow_str("client")
+        .add_filter_allow_str("ripper-core")
+        .build();
     let now = OffsetDateTime::now_utc();
     let filename = format!(
         "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.log",

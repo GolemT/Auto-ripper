@@ -3,10 +3,10 @@
 use directories::ProjectDirs;
 use log::error;
 use shared::init_logging;
-use std::path::PathBuf;
+use std::fs::create_dir_all;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use tokio::fs::create_dir_all;
 
 mod alert;
 mod app;
@@ -17,6 +17,7 @@ mod demo;
 mod form;
 mod settings;
 mod state;
+mod update;
 mod worker;
 
 use ripper_core::networking::stop_tailscale_connection;
@@ -24,31 +25,29 @@ use ripper_core::networking::stop_tailscale_connection;
 use crate::app::{App, Screen};
 use crate::config::Config;
 use crate::settings::SettingsForm;
+use crate::update::UpdateState;
 
 fn main() -> eframe::Result<()> {
     let data_dir = data_dir();
     let output_path = data_dir.join("staging");
-    if !output_path.exists() {
-        _ = create_dir_all(&output_path);
-    }
+    ensure_dir(&output_path);
     let logging_path = data_dir.join("logs");
-    if !logging_path.exists() {
-        _ = create_dir_all(&logging_path);
-    }
+    ensure_dir(&logging_path);
     let _ = init_logging(Some(&logging_path)).map_err(|_| init_logging(None));
     let demo = demo_mode();
 
     let tailscale_up = Arc::new(AtomicBool::new(false));
     let screen = match Config::load() {
         Ok(Some(config)) => Screen::start_setup(config, demo, tailscale_up.clone()),
-        Ok(None) => Screen::Settings(SettingsForm::default()),
-        Err(e) => Screen::Settings(SettingsForm::default().with_error(format!("{e:#}"))),
+        Ok(None) => Screen::settings(SettingsForm::default()),
+        Err(e) => Screen::settings(SettingsForm::default().with_error(format!("{e:#}"))),
     };
     let app = App {
         screen,
         demo,
         tailscale_up: tailscale_up.clone(),
         output_path,
+        update: UpdateState::start_check(),
     };
 
     let run_result = eframe::run_native(
@@ -71,6 +70,14 @@ fn demo_mode() -> bool {
     return demo::enabled();
     #[cfg(not(debug_assertions))]
     return false;
+}
+
+/// Creates `path` and any missing parents. Without the staging and log
+/// directories nothing can work, so failing here is a hard stop.
+fn ensure_dir(path: &Path) {
+    if let Err(e) = create_dir_all(path) {
+        panic!("Failed to create directory {}: {e}", path.display());
+    }
 }
 
 fn data_dir() -> PathBuf {

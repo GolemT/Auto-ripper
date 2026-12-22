@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
 
+use directories::ProjectDirs;
 use log::error;
 use shared::init_logging;
-use std::fs::create_dir;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use tokio::fs::create_dir_all;
 
 mod alert;
 mod app;
@@ -24,12 +26,16 @@ use crate::config::Config;
 use crate::settings::SettingsForm;
 
 fn main() -> eframe::Result<()> {
-    let home_dir = std::env::home_dir().expect("Couldnt find Home directory");
-    let output_path = home_dir.join("Videos").join("staging");
+    let data_dir = data_dir();
+    let output_path = data_dir.join("staging");
     if !output_path.exists() {
-        create_dir(&output_path).expect("Failed to create staging directory");
+        _ = create_dir_all(&output_path);
     }
-    init_logging(Some(&output_path)).expect("Logging initialisation errored");
+    let logging_path = data_dir.join("logs");
+    if !logging_path.exists() {
+        _ = create_dir_all(&logging_path);
+    }
+    let _ = init_logging(Some(&logging_path)).map_err(|_| init_logging(None));
     let demo = demo_mode();
 
     let tailscale_up = Arc::new(AtomicBool::new(false));
@@ -51,10 +57,8 @@ fn main() -> eframe::Result<()> {
         Box::new(|_cc| Ok(Box::new(app))),
     );
 
-    if !demo {
-        if let Err(e) = stop_tailscale_connection() {
-            error!("Failed to disconnect tailscale: {e}");
-        }
+    if !demo && let Err(e) = stop_tailscale_connection() {
+        error!("Failed to disconnect tailscale: {e}");
     }
 
     run_result
@@ -67,4 +71,11 @@ fn demo_mode() -> bool {
     return demo::enabled();
     #[cfg(not(debug_assertions))]
     return false;
+}
+
+fn data_dir() -> PathBuf {
+    match ProjectDirs::from("", "", "auto-ripper") {
+        Some(dirs) => dirs.data_local_dir().to_path_buf(),
+        None => std::env::temp_dir().join("auto-ripper"),
+    }
 }

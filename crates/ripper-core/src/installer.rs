@@ -151,7 +151,7 @@ fn install_dependencies() -> error::Result<()> {
             error!("{status}");
             return Err(RipperError::Install {
                 package: "tailscale",
-                detail: format!("Tailscale install failed: {]", status),
+                detail: format!("Tailscale install failed: {}", status),
             });
         }
 
@@ -172,7 +172,7 @@ fn install_dependencies() -> error::Result<()> {
             error!("Error installing makeMKV: {stderr}");
             return Err(RipperError::Install {
                 package: "makeMKV",
-                detail: format!("makeMKV install failed: {]", stderr),
+                detail: format!("makeMKV install failed: {}", stderr),
             });
         }
     }

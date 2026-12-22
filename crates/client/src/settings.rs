@@ -60,8 +60,8 @@ impl SettingsForm {
             server_port: port,
             server_user: user,
             server_password: password,
-            remote_dir: remote_dir,
-            tailscale_auth_key: tailscale_auth_key,
+            remote_dir,
+            tailscale_auth_key,
         });
         match config {
             Some(config) if errors.is_empty() => Ok(config),

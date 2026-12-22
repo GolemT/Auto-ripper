@@ -68,10 +68,16 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    /// State changes that don't draw anything; eframe calls this before every `ui`.
+    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.finish_setup();
+    }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // A cheap handle (Arc inside); cloned so it can be used while `ui` is borrowed mutably.
+        let ctx = ui.ctx().clone();
+
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.heading(self.screen.title());
             ui.separator();
             match &mut self.screen {
@@ -87,7 +93,7 @@ impl eframe::App for App {
                     }
                 }
                 Screen::Dashboard(dashboard) => {
-                    dashboard.render(ui, ctx);
+                    dashboard.render(ui, &ctx);
                 }
             };
         });

@@ -92,7 +92,7 @@ pub fn initialize_file_logging(output_path: &Path) -> Result<(), anyhow::Error> 
         now.minute(),
         now.second()
     );
-    let file = File::create(output_path.join(filename)).expect("File creation failed");
+    let file = File::create(output_path.join(filename))?;
     let t_logger = TermLogger::new(LevelFilter::Info, config.clone(), Mixed, ColorChoice::Auto);
     let w_logger = WriteLogger::new(LevelFilter::Debug, config, file);
     CombinedLogger::init(vec![t_logger, w_logger])?;

@@ -110,7 +110,11 @@ fn cleanup_stale_artifacts() {
         let entries = match read_dir(&dir) {
             Ok(entries) => entries,
             Err(err) => {
-                debug!("Skipping stale-artifact sweep of {}: {}", dir.display(), err);
+                debug!(
+                    "Skipping stale-artifact sweep of {}: {}",
+                    dir.display(),
+                    err
+                );
                 continue;
             }
         };
@@ -130,7 +134,10 @@ fn cleanup_stale_artifacts() {
             }
 
             let Some(stem) = path.file_name().and_then(|s| s.to_str()) else {
-                warn!("Skipping stale artifact with non-utf8 name: {}", path.display());
+                warn!(
+                    "Skipping stale artifact with non-utf8 name: {}",
+                    path.display()
+                );
                 continue;
             };
 
@@ -150,7 +157,11 @@ fn cleanup_stale_artifacts() {
                 path.display()
             );
             if let Err(err) = remove_dir_all(&path) {
-                warn!("Failed to remove stale artifact {}: {}", path.display(), err);
+                warn!(
+                    "Failed to remove stale artifact {}: {}",
+                    path.display(),
+                    err
+                );
             }
         }
     }

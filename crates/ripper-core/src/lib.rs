@@ -40,16 +40,25 @@ impl Job {
 
     /// Full remote file path of the uploaded archive; `remote_dir` is only the folder.
     fn remote_zip_path(&self) -> String {
-        format!("{}/{}.zip", self.remote_dir.trim_end_matches('/'), self.name)
+        format!(
+            "{}/{}.zip",
+            self.remote_dir.trim_end_matches('/'),
+            self.name
+        )
     }
 
     pub async fn run_stage(&self, stage: Stage, progress: &ProgressHandle) -> error::Result<()> {
         match stage {
-            Stage::Rip => mkv::make_mkv(&self.rip_dir(), &progress).await?,
-            Stage::Zip => zip::zip_folder(&self.rip_dir(), &self.zip_path(), &progress).await?,
+            Stage::Rip => mkv::make_mkv(&self.rip_dir(), progress).await?,
+            Stage::Zip => zip::zip_folder(&self.rip_dir(), &self.zip_path(), progress).await?,
             Stage::Send => {
-                networking::send_data(&self.server, &self.zip_path(), &self.remote_zip_path(), progress)
-                    .await?
+                networking::send_data(
+                    &self.server,
+                    &self.zip_path(),
+                    &self.remote_zip_path(),
+                    progress,
+                )
+                .await?
             }
         };
         Ok(())

@@ -1,6 +1,6 @@
 [package]
 name = "client"
-version = "1.1.0"
+version = "1.4.0"
 edition = "2024"
 
 [dependencies]
@@ -8,7 +8,7 @@ shared = { path = "../shared" }
 ripper-core = { path = "../ripper-core"}
 anyhow = "1.0.104"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "fs", "io-util"] }
-eframe = "0.29"
+eframe = "0.38"
 log = "0.4.34"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"

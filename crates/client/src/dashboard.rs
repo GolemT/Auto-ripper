@@ -128,12 +128,10 @@ impl Dashboard {
 
         // Outside the disabled block above so the bar isn't greyed out.
         // Only while busy: after Done/Error whatever is left is stale.
-        if busy {
-            if let Some(snapshot) = self.progress.snapshot() {
-                ui.label(&snapshot.label);
-                ui.add(egui::ProgressBar::new(snapshot.fraction).show_percentage());
-                ui.label(snapshot.summary());
-            }
+        if busy && let Some(snapshot) = self.progress.snapshot() {
+            ui.label(&snapshot.label);
+            ui.add(egui::ProgressBar::new(snapshot.fraction).show_percentage());
+            ui.label(snapshot.summary());
         }
     }
 }

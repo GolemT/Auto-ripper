@@ -1,12 +1,16 @@
 stages:
+  - scan
+  - lint
+  - test
   - build
+  - prepare
   - release
 
-# Only ever runs when someone clicks "Run pipeline" in the GitLab UI —
-# regular pushes to branches/MRs don't trigger a release build.
 workflow:
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # All jobs run on a shell-executor runner, so `image:` would be ignored and
 # everything comes from the runner host. It needs, for the gitlab-runner user:
@@ -15,21 +19,53 @@ workflow:
 #   - curl, for uploading the binaries to the package registry
 #   - glab >= 1.58.0, which the runner uses to process the `release:` keyword
 
-variables:
-  RELEASE_VERSION:
-    value: "0.1.0"
-    description: "Version to release (no leading 'v'). Becomes tag v$RELEASE_VERSION."
-  # Generic Package Registry location for the release binaries. Unlike job
-  # artifacts these never expire, so the release download links stay valid.
-  PACKAGE_REGISTRY_URL: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/auto-ripper/${RELEASE_VERSION}"
+version:
+  stage: prepare
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    CRATE: client
+  script:
+    - VERSION=$(cargo pkgid -p "$CRATE" | sed 's/.*[#@]//')
+    - TAG="${CRATE}-v${VERSION}"
+    - |
+      if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+        echo "$TAG already exists, nothing to release"
+        RELEASE_NEEDED=false
+      else
+        RELEASE_NEEDED=true
+      fi
+    - echo "RELEASE_TAG=$TAG" >> version.env
+    - echo "RELEASE_NEEDED=$RELEASE_NEEDED" >> version.env
+    - echo "PACKAGE_REGISTRY_URL=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${CRATE}/${VERSION}" >> version.env
+  artifacts:
+    reports:
+      dotenv: version.env
+
+audit:
+  stage: scan
+  script:
+    - cargo audit
+
+secrets:
+  stage: scan
+  script:
+    - gitleaks git --redact --verbose
+
+lint:
+  stage: lint
+  script:
+    - cargo fmt --all --check
+    - cargo clippy --workspace --all-targets
+
+test:
+  stage: test
+  script:
+  - cargo test --workspace
 
 build-linux:
   stage: build
   script:
-    # TS_KEY is a GitLab CI/CD variable; cargo/rustc inherit it from the job
-    # environment, which is what a compile-time `env!("TS_KEY")` needs to
-    # bake it into the binary.
-    - test -n "$TS_KEY" || (echo "TS_KEY CI/CD variable is not set - required to embed the auth key into the release binary" && exit 1)
     - cargo build --release -p client
     - mkdir -p dist
     - cp target/release/client dist/auto-ripper-linux-x86_64
@@ -46,7 +82,6 @@ build-windows:
     - command -v x86_64-w64-mingw32-gcc > /dev/null || (echo "mingw-w64 is not installed on the runner host - run 'sudo apt install mingw-w64' there" && exit 1)
     - rustup target add x86_64-pc-windows-gnu
   script:
-    - test -n "$TS_KEY" || (echo "TS_KEY CI/CD variable is not set - required to embed the auth key into the release binary" && exit 1)
     - cargo build --release -p client --target x86_64-pc-windows-gnu
     - mkdir -p dist
     - cp target/x86_64-pc-windows-gnu/release/client.exe dist/auto-ripper-windows-x86_64.exe
@@ -57,26 +92,30 @@ build-windows:
 
 release:
   stage: release
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   needs:
+    - job: version
     - job: build-linux
-      artifacts: true
     - job: build-windows
-      artifacts: true
+  variables:
+    GLAB_ENABLE_CI_AUTOLOGIN: "true"   # glab logs in with the CI job token
   script:
+    - |
+      if [ "$RELEASE_NEEDED" != "true" ]; then
+        echo "$RELEASE_TAG already released, skipping"
+        exit 0
+      fi
     - echo "Creating release v$RELEASE_VERSION"
+    - cd dist && sha256sum auto-ripper-linux-x86_64 auto-ripper-windows-x86_64.exe > SHA256SUMS && cd ..
     # Upload before the release step runs, so a failed upload never leaves a
     # release with dead links behind.
     - 'curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file dist/auto-ripper-linux-x86_64 "${PACKAGE_REGISTRY_URL}/auto-ripper-linux-x86_64"'
     - 'curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file dist/auto-ripper-windows-x86_64.exe "${PACKAGE_REGISTRY_URL}/auto-ripper-windows-x86_64.exe"'
-  release:
-    tag_name: "v$RELEASE_VERSION"
-    name: "v$RELEASE_VERSION"
-    description: "Automated release v$RELEASE_VERSION"
-    assets:
-      links:
-        - name: "auto-ripper-linux-x86_64"
-          url: "${PACKAGE_REGISTRY_URL}/auto-ripper-linux-x86_64"
-          link_type: package
-        - name: "auto-ripper-windows-x86_64.exe"
-          url: "${PACKAGE_REGISTRY_URL}/auto-ripper-windows-x86_64.exe"
-          link_type: package
+    - 'curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file dist/SHA256SUMS "${PACKAGE_REGISTRY_URL}/SHA256SUMS"'
+    - >
+      glab release create "$RELEASE_TAG"
+      --ref "$CI_COMMIT_SHA"
+      --name "$RELEASE_TAG"
+      --notes "Automated release $RELEASE_TAG"
+      --assets-links "[{\"name\":\"auto-ripper-linux-x86_64\",\"url\":\"$PACKAGE_REGISTRY_URL/auto-ripper-linux-x86_64\",\"link_type\":\"package\"},{\"name\":\"auto-ripper-windows-x86_64.exe\",\"url\":\"$PACKAGE_REGISTRY_URL/auto-ripper-windows-x86_64.exe\",\"link_type\":\"package\"},{\"name\":\"SHA265SUMS\",\"url\":\"$PACKAGE_REGISTRY_URL/SHA256SUMS\",\"link_type\":\"other\"}]"

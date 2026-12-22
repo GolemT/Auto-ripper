@@ -52,14 +52,14 @@ pub async fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Resul
                     path: folder_path.clone(),
                 });
             }
-            return Ok(());
+            Ok(())
         }
         false => {
             let messages = messages.join("\n");
             error!("makeMKV ran into an error: {messages}");
-            return Err(RipperError::MakeMkvFailed {
+            Err(RipperError::MakeMkvFailed {
                 messages: format!("makemkvcon failed: {}", messages),
-            });
+            })
         }
     }
 }
@@ -132,7 +132,7 @@ fn parse_robot_line(line: &str) -> RobotLine<'_> {
 // Get the mkv creation command based on the target os. Needed since we get different install methods
 #[cfg(target_os = "linux")]
 fn get_command(folder_name: &PathBuf) -> Result<Command> {
-    create_dir(&folder_name)?;
+    create_dir(folder_name)?;
     debug!("Created staging directory: {}", folder_name.display());
     let mut cmd = Command::new("flatpak");
     // binary

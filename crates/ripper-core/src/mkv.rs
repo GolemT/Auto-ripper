@@ -193,14 +193,12 @@ mod tests {
     fn read_robot_output_() {
         let progress_handle = ProgressHandle::default();
 
-        let test_lines = [
-            r#"PRGT:5018,1,"Heroic Tales of test""#,
-            r#"MSG:1005,0,1,"MakeMKV started","%1 started","MakeMKV""#,
-            r#"DRV:0,2,999,1,"BD-RE","MY_DISC","/dev/sr0""#,
-            r#"PRGT:5018,0,"Saving to MKV file""#,
-        ]
-        .join(r#"PRGV:10,50,100"#);
-        let mut lines = test_lines.as_bytes();
+        let input = r#"PRGT:5018,1,"Heroic Tales of test"
+PRGV:10,50,100
+MSG:1005,0,1,"MakeMKV started","%1 started","MakeMKV"
+DRV:0,2,999,1,"BD-RE","MY_DISC","/dev/sr0"
+       "#;
+        let mut lines = input.as_bytes();
 
         let result = read_robot_output(&mut lines, &progress_handle);
         assert!(result.is_ok());

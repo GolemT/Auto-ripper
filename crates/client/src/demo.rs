@@ -13,7 +13,7 @@ use std::time::Duration;
 use eframe::egui;
 use log::info;
 
-use crate::AppState;
+use crate::state::AppState;
 use ripper_core::Stage;
 use ripper_core::progress::{ProgressHandle, Unit};
 

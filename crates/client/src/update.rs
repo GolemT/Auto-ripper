@@ -1,5 +1,11 @@
+use anyhow::Context;
+use directories::ProjectDirs;
+use self_replace::self_replace;
 use semver::Version;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{Read, Write};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -33,8 +39,71 @@ pub fn install(release: &Release) -> anyhow::Result<()> {
     if crate::demo::enabled() {
         return crate::demo::install_update(release);
     }
-    let _ = (&release.binary_url, &release.sums_url);
-    anyhow::bail!("Updating isn't implemented yet")
+    let new_file = ProjectDirs::from("", "", "auto-ripper")
+        .context("no data directory")?
+        .data_local_dir()
+        .join("update.tmp");
+    let (binary_url, sums_url) = (&release.binary_url, &release.sums_url);
+    let sums = download_agent()
+        .get(sums_url)
+        .call()?
+        .body_mut()
+        .read_to_string()?;
+    let hash = expected_hash(&sums, ASSET).context("SHA256SUMS has no entry for this platform")?;
+
+    let mut binary = download_agent()
+        .get(binary_url)
+        .call()?
+        .into_body()
+        .into_reader();
+
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut file = File::create(&new_file)?;
+    loop {
+        let n = binary.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        file.write_all(&buf[..n])?;
+    }
+    drop(file); // close file handle so moving works later on
+
+    let actual: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if !actual.eq_ignore_ascii_case(&hash) {
+        let _ = fs::remove_file(&new_file);
+        anyhow::bail!("Checksum mismatch: expected {hash}, got {actual}");
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&new_file, fs::Permissions::from_mode(0o755))?;
+    }
+    self_replace(&new_file)?;
+    let _ = fs::remove_file(&new_file);
+
+    Ok(())
+}
+
+fn expected_hash(sums: &str, asset: &str) -> Option<String> {
+    for line in sums.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(hash), Some(name)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+
+        if name.trim_start_matches('*') == asset {
+            return Some(hash.to_string());
+        }
+    }
+
+    None
 }
 
 /// Where the self-update currently stands. Both network steps run on their
@@ -211,57 +280,121 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+fn download_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_body(Some(Duration::from_secs(300))) // Wait 5 minutes for download to finish
+        .user_agent(concat!("auto-ripper-client/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn valid_gitlab_release_gets_parsed() {
-        let r = GitlabRelease {
-            upcoming_release: false,
-            tag_name: "client-v1.5.0".to_string(),
-            assets: Assets {
-                links: vec![
-                    AssetLink {
-                        name: "auto-ripper-windows-x86_64.exe".to_string(),
-                        url: "".to_string(),
-                    },
-                    AssetLink {
-                        name: "auto-ripper-linux-x86_64".to_string(),
-                        url: "".to_string(),
-                    },
-                    AssetLink {
-                        name: "SHA256SUMS".to_string(),
-                        url: "".to_string(),
-                    },
-                ],
-            },
-        };
-        assert!(to_release(r).is_some());
+    mod to_release {
+        use super::*;
+
+        #[test]
+        fn valid_release_gets_parsed() {
+            let r = GitlabRelease {
+                upcoming_release: false,
+                tag_name: "client-v1.5.0".to_string(),
+                assets: Assets {
+                    links: vec![
+                        AssetLink {
+                            name: "auto-ripper-windows-x86_64.exe".to_string(),
+                            url: "".to_string(),
+                        },
+                        AssetLink {
+                            name: "auto-ripper-linux-x86_64".to_string(),
+                            url: "".to_string(),
+                        },
+                        AssetLink {
+                            name: "SHA256SUMS".to_string(),
+                            url: "".to_string(),
+                        },
+                    ],
+                },
+            };
+            assert!(to_release(r).is_some());
+        }
+
+        #[test]
+        fn invalid_release_doesnt_parse() {
+            let r = GitlabRelease {
+                upcoming_release: true,
+                tag_name: "client-v1.5.0".to_string(),
+                assets: Assets {
+                    links: vec![
+                        AssetLink {
+                            name: "auto-ripper-windows-x86_64.exe".to_string(),
+                            url: "".to_string(),
+                        },
+                        AssetLink {
+                            name: "auto-ripper-linux-x86_64".to_string(),
+                            url: "".to_string(),
+                        },
+                        AssetLink {
+                            name: "SHA256SUMS".to_string(),
+                            url: "".to_string(),
+                        },
+                    ],
+                },
+            };
+            assert!(to_release(r).is_none());
+        }
     }
 
-    #[test]
-    fn invalid_gitlab_release_doesnt_parse() {
-        let r = GitlabRelease {
-            upcoming_release: true,
-            tag_name: "client-v1.5.0".to_string(),
-            assets: Assets {
-                links: vec![
-                    AssetLink {
-                        name: "auto-ripper-windows-x86_64.exe".to_string(),
-                        url: "".to_string(),
-                    },
-                    AssetLink {
-                        name: "auto-ripper-linux-x86_64".to_string(),
-                        url: "".to_string(),
-                    },
-                    AssetLink {
-                        name: "SHA256SUMS".to_string(),
-                        url: "".to_string(),
-                    },
-                ],
-            },
-        };
-        assert!(to_release(r).is_none());
+    /*
+    mod pick_release {
+        use super::*;
+
+        #[test]
+        fn older_release_gets_filtered() {
+            let r = GitlabRelease {
+                upcoming_release: false,
+                tag_name: "client-v0.5.0".to_string(),
+                assets: Assets {
+                    links: vec![
+                        AssetLink {
+                            name: "auto-ripper-windows-x86_64.exe".to_string(),
+                            url: "".to_string(),
+                        },
+                        AssetLink {
+                            name: "auto-ripper-linux-x86_64".to_string(),
+                            url: "".to_string(),
+                        },
+                        AssetLink {
+                            name: "SHA256SUMS".to_string(),
+                            url: "".to_string(),
+                        },
+                    ],
+                },
+            };
+            assert!(pick_release(r));
+        }
+    }
+     */
+
+    mod expected_hash {
+        use super::*;
+
+        #[test]
+        fn finds_correct_hash() {
+            let sums = "abc123 *auto-ripper-linux-x86_64\nabc124 *auto-ripper-windows-x86_64";
+
+            let result = expected_hash(sums, ASSET);
+            assert!(result.is_some());
+            assert_eq!(result.unwrap(), "abc123");
+        }
+
+        #[test]
+        fn invalid_name_returns_no_hash() {
+            let sums = "abc123 *auto-ripper-linux\nabc124 *auto-ripper-windows";
+
+            assert!(expected_hash(sums, ASSET).is_none());
+        }
     }
 }

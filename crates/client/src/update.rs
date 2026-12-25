@@ -347,36 +347,80 @@ mod tests {
         }
     }
 
-    /*
     mod pick_release {
         use super::*;
 
         #[test]
         fn older_release_gets_filtered() {
-            let r = GitlabRelease {
-                upcoming_release: false,
-                tag_name: "client-v0.5.0".to_string(),
-                assets: Assets {
-                    links: vec![
-                        AssetLink {
-                            name: "auto-ripper-windows-x86_64.exe".to_string(),
-                            url: "".to_string(),
-                        },
-                        AssetLink {
-                            name: "auto-ripper-linux-x86_64".to_string(),
-                            url: "".to_string(),
-                        },
-                        AssetLink {
-                            name: "SHA256SUMS".to_string(),
-                            url: "".to_string(),
-                        },
-                    ],
-                },
-            };
-            assert!(pick_release(r));
+            let json = r#"[
+                {"tag_name": "client-v1.2.0", "assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.3.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.4.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}}
+                ]"#;
+
+            let result = pick_release(json, &Version::new(1, 4, 0)).unwrap();
+            assert!(result.is_none());
+        }
+
+        #[test]
+        fn new_release_gets_returned() {
+            let json = r#"[
+                {"tag_name": "client-v1.2.0", "assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.5.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.3.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.4.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}}
+                ]"#;
+
+            let result = pick_release(json, &Version::new(1, 4, 0)).unwrap();
+            assert!(result.is_some());
+            assert_eq!(result.unwrap().version(), &Version::new(1, 5, 0));
+        }
+
+        #[test]
+        fn server_release_gets_filtered() {
+            let json = r#"[
+                {"tag_name": "client-v1.2.0", "assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.5.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "server-v2.0.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.3.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}}
+                ]"#;
+
+            let result = pick_release(json, &Version::new(1, 4, 0)).unwrap();
+            assert_eq!(result.unwrap().version(), &Version::new(1, 5, 0));
+        }
+
+        #[test]
+        fn pre_release_gets_filtered() {
+            let json = r#"[
+                {"tag_name": "client-v1.2.0", "assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.3.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.5.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.6.0-rc.1","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}}
+                ]"#;
+
+            let result = pick_release(json, &Version::new(1, 4, 0)).unwrap();
+            assert_eq!(result.unwrap().version(), &Version::new(1, 5, 0));
+        }
+
+        #[test]
+        fn missing_asset_fails() {
+            let json = r#"[
+                {"tag_name": "client-v1.2.0", "assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.3.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.5.0","upcoming_release": false,"assets": {"links": [{ "name": "auto-ripper-linux-x86_64", "url": "url" }, { "name": "auto-ripper-windows-x86_64", "url": "url" }, { "name": "SHA256SUMS", "url": "sums" }]}},
+                {"tag_name": "client-v1.6.0","upcoming_release": false,"assets": {"links": [{ "name": "SHA256SUMS", "url": "sums" }]}}
+                ]"#;
+
+            let result = pick_release(json, &Version::new(1, 4, 0)).unwrap();
+            assert_eq!(result.unwrap().version(), &Version::new(1, 5, 0));
+        }
+
+        #[test]
+        fn invalid_json_fails() {
+            let result = pick_release("not json", &Version::new(1, 4, 0));
+            assert!(result.is_err());
         }
     }
-     */
 
     mod expected_hash {
         use super::*;
@@ -385,7 +429,7 @@ mod tests {
         fn finds_correct_hash() {
             let sums = "abc123 *auto-ripper-linux-x86_64\nabc124 *auto-ripper-windows-x86_64";
 
-            let result = expected_hash(sums, ASSET);
+            let result = expected_hash(sums, "auto-ripper-linux-x86_64");
             assert!(result.is_some());
             assert_eq!(result.unwrap(), "abc123");
         }
@@ -394,7 +438,18 @@ mod tests {
         fn invalid_name_returns_no_hash() {
             let sums = "abc123 *auto-ripper-linux\nabc124 *auto-ripper-windows";
 
-            assert!(expected_hash(sums, ASSET).is_none());
+            assert!(expected_hash(sums, "auto-ripper-linux-x86_64").is_none());
+        }
+
+        #[test]
+        fn empty_line_before_correct_sum() {
+            let sums =
+                "\nword\nabc123 *auto-ripper-linux-x86_64\nabc124 *auto-ripper-windows-x86_64";
+
+            assert_eq!(
+                expected_hash(sums, "auto-ripper-linux-x86_64").as_deref(),
+                Some("abc123")
+            );
         }
     }
 }

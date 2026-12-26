@@ -8,7 +8,7 @@ use zip::{ZipWriter, result::ZipResult, write::SimpleFileOptions};
 
 use crate::progress::{ProgressHandle, Unit};
 
-pub async fn zip_folder(
+pub fn zip_folder(
     folder_path: &Path,
     archive: &Path,
     progress: &ProgressHandle,
@@ -120,8 +120,35 @@ mod tests {
     use std::fs;
     use zip::ZipArchive;
 
-    #[tokio::test]
-    async fn zips_nested_folder_with_relative_names() {
+    #[test]
+    fn zips_empty_folder_into_empty_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("empty");
+        fs::create_dir(&src).unwrap();
+        let archive = tmp.path().join("empty.zip");
+
+        let progress = ProgressHandle::default();
+        zip_folder(&src, &archive, &progress).unwrap();
+
+        let zip = ZipArchive::new(File::open(&archive).unwrap()).unwrap();
+        assert_eq!(zip.len(), 0);
+        assert_eq!(progress.snapshot().unwrap().fraction, 0.0);
+    }
+
+    #[test]
+    fn missing_folder_fails_without_creating_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("missing.zip");
+
+        let progress = ProgressHandle::default();
+        let err = zip_folder(&tmp.path().join("missing"), &archive, &progress).unwrap_err();
+
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert!(!archive.exists());
+    }
+
+    #[test]
+    fn zips_nested_folder_with_relative_names() {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("m_test_2024");
         fs::create_dir_all(src.join("sub")).unwrap();
@@ -130,7 +157,7 @@ mod tests {
         let archive = tmp.path().join("m_test_2024.zip");
 
         let progress = ProgressHandle::default();
-        zip_folder(&src, &archive, &progress).await.unwrap();
+        zip_folder(&src, &archive, &progress).unwrap();
 
         let mut zip = ZipArchive::new(File::open(&archive).unwrap()).unwrap();
         let mut names: Vec<String> = zip

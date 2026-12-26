@@ -295,4 +295,45 @@ mod tests {
         // Becomes 1023.95
         assert_eq!(format_bytes(1073689396), "1.0 GiB");
     }
+
+    #[test]
+    fn set_before_start_is_ignored() {
+        let handle = ProgressHandle::default();
+        handle.set(10, 100);
+        assert!(handle.snapshot().is_none());
+    }
+
+    #[test]
+    fn clear_removes_stage() {
+        let handle = ProgressHandle::default();
+        handle.start("x", Unit::Bytes);
+        handle.clear();
+        assert!(handle.snapshot().is_none());
+    }
+
+    #[test]
+    fn done_beyond_total_is_clamped() {
+        let handle = ProgressHandle::default();
+        handle.start("x", Unit::Bytes);
+        handle.set(150, 100);
+        let snap = handle.snapshot().unwrap();
+        assert_eq!(snap.done, 100);
+        assert_eq!(snap.fraction, 1.0);
+    }
+
+    #[test]
+    fn zero_total_gives_zero_fraction_and_no_eta() {
+        let start = Instant::now();
+        let mut stage = Stage {
+            label: String::new(),
+            unit: Unit::Bytes,
+            done: 0,
+            total: 0,
+            samples: VecDeque::from([(start, 0)]),
+        };
+        stage.update(0, 0, start + Duration::from_secs(10));
+        let snap = stage.snapshot(start + Duration::from_secs(10));
+        assert_eq!(snap.fraction, 0.0);
+        assert!(snap.eta.is_none());
+    }
 }

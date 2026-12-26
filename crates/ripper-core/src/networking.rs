@@ -8,7 +8,7 @@ use russh::keys::ssh_key::Fingerprint;
 use russh_sftp::client::SftpSession;
 use std::fmt;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Command;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use tokio::fs::File;
@@ -132,13 +132,6 @@ fn current_user() -> error::Result<String> {
         return Err(RipperError::UnknownUser);
     }
     Ok(String::from_utf8_lossy(&whoami.stdout).trim().to_string())
-}
-
-pub fn ping_server_tailscale(server: Server) -> Output {
-    Command::new("tailscale")
-        .arg(format!("ping {}", server.addr))
-        .output()
-        .expect("failed to execute process")
 }
 
 pub fn stop_tailscale_connection() -> error::Result<()> {

@@ -62,8 +62,8 @@ impl Job {
 
     pub async fn run_stage(&self, stage: Stage, progress: &ProgressHandle) -> error::Result<()> {
         match stage {
-            Stage::Rip => mkv::make_mkv(&self.rip_dir(), progress).await?,
-            Stage::Zip => zip::zip_folder(&self.rip_dir(), &self.zip_path(), progress).await?,
+            Stage::Rip => mkv::make_mkv(&self.rip_dir(), progress)?,
+            Stage::Zip => zip::zip_folder(&self.rip_dir(), &self.zip_path(), progress)?,
             Stage::Send => {
                 networking::send_data(
                     &self.server,
@@ -246,6 +246,42 @@ mod tests {
         assert!(!job.zip_path().exists());
         assert!(!job.meta_path().exists());
         assert!(tmp.path().exists());
+    }
+
+    #[tokio::test]
+    async fn run_rejects_invalid_name_before_any_stage() {
+        let tmp = tempfile::tempdir().unwrap();
+        let job = job(tmp.path(), "../escape");
+        let stage_started = std::cell::Cell::new(false);
+
+        let result = job
+            .run(&ProgressHandle::default(), |_| stage_started.set(true))
+            .await;
+
+        assert!(matches!(result, Err(RipperError::InvalidJobName { .. })));
+        assert!(!stage_started.get());
+    }
+
+    #[test]
+    fn remove_if_exists_reports_missing_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!remove_if_exists(&tmp.path().join("nothing")).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_if_exists_removes_symlink_not_its_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("keep.mkv"), b"keep").unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert!(remove_if_exists(&link).unwrap());
+
+        assert!(fs::symlink_metadata(&link).is_err());
+        assert!(target.join("keep.mkv").exists());
     }
 
     #[test]

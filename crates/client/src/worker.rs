@@ -81,3 +81,29 @@ fn error_chain(e: &dyn std::error::Error) -> String {
     }
     msg
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ripper_core::{RipperError, Stage};
+
+    #[test]
+    fn error_chain_joins_all_causes() {
+        let err = RipperError::Stage {
+            stage: Stage::Send,
+            source: Box::new(RipperError::Io(std::io::Error::other("connection reset"))),
+        };
+        assert_eq!(
+            error_chain(&err),
+            "Send stage failed: I/O error: connection reset"
+        );
+    }
+
+    #[test]
+    fn error_chain_without_source_is_just_the_message() {
+        let err = RipperError::AuthFailed {
+            user: "ripper".into(),
+        };
+        assert_eq!(error_chain(&err), "authentication failed for user ripper");
+    }
+}

@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 use crate::progress::{ProgressHandle, Unit};
 
-pub async fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Result<()> {
+pub fn make_mkv(folder_path: &PathBuf, progress: &ProgressHandle) -> Result<()> {
     info!("Creating mkv files");
     create_dir_all(folder_path)?;
     debug!("Using staging directory: {}", folder_path.display());
@@ -75,9 +75,7 @@ fn run_makemkv(mut cmd: Command, progress: &ProgressHandle) -> Result<()> {
     } else {
         let messages = messages.join("\n");
         error!("makeMKV ran into an error: {messages}");
-        Err(RipperError::MakeMkvFailed {
-            messages: format!("makemkvcon failed: {}", messages),
-        })
+        Err(RipperError::MakeMkvFailed { messages })
     }
 }
 
@@ -459,5 +457,78 @@ DRV:0,2,999,1,"BD-RE","MY_DISC","/dev/sr0"
             "Heroic Tales of test"
         );
         assert_eq!(progress_handle.snapshot().unwrap().fraction, 0.5);
+    }
+
+    #[test]
+    fn read_robot_output_returns_only_msg_lines() {
+        let progress = ProgressHandle::default();
+        let mut input =
+            "PRGV:1,2,4\nMSG:1,0,0,\"first\"\nDRV:0,2,999\nMSG:2,0,0,\"second\"\n".as_bytes();
+
+        let messages = read_robot_output(&mut input, &progress).unwrap();
+
+        assert_eq!(messages, [r#"MSG:1,0,0,"first""#, r#"MSG:2,0,0,"second""#]);
+    }
+
+    #[test]
+    fn read_robot_output_restarts_stage_only_on_new_title() {
+        let progress = ProgressHandle::default();
+        let mut same = "PRGT:1,0,\"Scanning\"\nPRGV:0,50,100\nPRGT:1,0,\"Scanning\"\n".as_bytes();
+        read_robot_output(&mut same, &progress).unwrap();
+        assert_eq!(progress.snapshot().unwrap().fraction, 0.5);
+
+        let mut next = "PRGT:2,0,\"Saving\"\n".as_bytes();
+        read_robot_output(&mut next, &progress).unwrap();
+        let snapshot = progress.snapshot().unwrap();
+        assert_eq!(snapshot.label, "Saving");
+        assert_eq!(snapshot.fraction, 0.0);
+    }
+
+    #[test]
+    fn read_robot_output_survives_invalid_utf8() {
+        let progress = ProgressHandle::default();
+        let mut input: &[u8] = b"PRGT:1,0,\"Saving\"\nMSG:1,0,0,\"Disc \xff\xfe\"\nPRGV:0,25,100\n";
+
+        let messages = read_robot_output(&mut input, &progress).unwrap();
+
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].starts_with("MSG:1,0,0,\"Disc "));
+        assert_eq!(progress.snapshot().unwrap().fraction, 0.25);
+    }
+
+    /// A stand-in for makemkvcon: prints robot-mode lines, then exits.
+    #[cfg(unix)]
+    fn fake_makemkv(script: &str) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        cmd
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_makemkv_reports_failure_messages_once() {
+        let progress = ProgressHandle::default();
+        let cmd = fake_makemkv(r#"echo 'MSG:5010,0,0,"Failed to open disc"'; exit 1"#);
+
+        let err = run_makemkv(cmd, &progress).unwrap_err();
+
+        let RipperError::MakeMkvFailed { messages } = &err else {
+            panic!("expected MakeMkvFailed, got {err:?}");
+        };
+        assert_eq!(messages, r#"MSG:5010,0,0,"Failed to open disc""#);
+        assert_eq!(err.to_string().matches("makemkvcon failed").count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_makemkv_succeeds_and_streams_progress() {
+        let progress = ProgressHandle::default();
+        let cmd = fake_makemkv(r#"echo 'PRGT:5018,0,"Saving"'; echo 'PRGV:0,30,100'"#);
+
+        run_makemkv(cmd, &progress).unwrap();
+
+        let snapshot = progress.snapshot().unwrap();
+        assert_eq!(snapshot.label, "Saving");
+        assert_eq!(snapshot.fraction, 0.3);
     }
 }

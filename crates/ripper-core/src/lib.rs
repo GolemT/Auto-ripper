@@ -177,7 +177,15 @@ mod tests {
             name.to_string(),
             output_dir.to_path_buf(),
             "/remote".to_string(),
-            Server::new("localhost", "user", "password", 22),
+            Server::new(
+                "localhost",
+                "user",
+                "password",
+                22,
+                "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+                    .parse()
+                    .unwrap(),
+            ),
         )
     }
 

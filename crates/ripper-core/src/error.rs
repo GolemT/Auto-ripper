@@ -29,6 +29,20 @@ pub enum RipperError {
     #[error("authentication failed for user {user}")]
     AuthFailed { user: String },
 
+    #[error(
+        "server host key mismatch: expected {expected}, but the server sent {key_type} {actual}. \
+         If the server's key changed on purpose, update the fingerprint in the settings; \
+         otherwise someone may be intercepting the connection"
+    )]
+    HostKeyMismatch {
+        expected: String,
+        actual: String,
+        key_type: String,
+    },
+
+    #[error("invalid host key fingerprint {value:?}: expected the form SHA256:...")]
+    InvalidHostKey { value: String },
+
     #[error("tailscale {args} failed: {detail}")]
     Tailscale { args: String, detail: String },
 

@@ -81,12 +81,14 @@ impl Dashboard {
                 return;
             };
 
-            let job = Job::new(
-                folder_name,
-                output,
-                self.config.remote_dir.clone(),
-                self.config.server(),
-            );
+            let server = match self.config.server() {
+                Ok(server) => server,
+                Err(e) => {
+                    *self.status.lock().unwrap() = AppState::Error(format!("{e:#}"));
+                    return;
+                }
+            };
+            let job = Job::new(folder_name, output, self.config.remote_dir.clone(), server);
 
             *self.status.lock().unwrap() = AppState::Running(Stage::Rip);
             self.progress.clear();

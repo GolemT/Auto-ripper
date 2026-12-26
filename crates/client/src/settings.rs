@@ -1,5 +1,6 @@
 use crate::config::Config;
 use eframe::egui;
+use ripper_core::networking::HostKey;
 
 #[derive(Default)]
 pub struct SettingsForm {
@@ -7,6 +8,7 @@ pub struct SettingsForm {
     server_port: String,
     server_user: String,
     server_password: String,
+    server_host_key: String,
     remote_dir: String,
     tailscale_auth_key: String,
     error: Option<String>,
@@ -19,6 +21,7 @@ impl SettingsForm {
             server_port: c.server_port.to_string(),
             server_user: c.server_user.clone(),
             server_password: c.server_password.clone(),
+            server_host_key: c.server_host_key.clone().unwrap_or_default(),
             remote_dir: c.remote_dir.clone(),
             tailscale_auth_key: c.tailscale_auth_key.clone(),
             error: None,
@@ -43,6 +46,13 @@ impl SettingsForm {
             errors.push("Password is empty".to_string());
         };
 
+        let host_key = self.server_host_key.trim().to_string();
+        if host_key.is_empty() {
+            errors.push("Server fingerprint is empty".to_string());
+        } else if host_key.parse::<HostKey>().is_err() {
+            errors.push("Server fingerprint must look like SHA256:AbC123…".to_string());
+        };
+
         let remote_dir = self.remote_dir.trim().to_string();
         if remote_dir.is_empty() {
             errors.push("Remote dir is empty".to_string());
@@ -60,6 +70,7 @@ impl SettingsForm {
             server_port: port,
             server_user: user,
             server_password: password,
+            server_host_key: Some(host_key),
             remote_dir,
             tailscale_auth_key,
         });
@@ -93,6 +104,16 @@ impl SettingsForm {
 
                 ui.label("Server Password:");
                 ui.add(egui::TextEdit::singleline(&mut self.server_password).password(true));
+                ui.end_row();
+
+                ui.label("Server Fingerprint:");
+                ui.add(egui::TextEdit::singleline(&mut self.server_host_key).hint_text("SHA256:…"))
+                    .on_hover_text(
+                        "The server's SSH host key fingerprint. On a machine that has \
+                     connected before: ssh-keygen -lF <server address> (use the \
+                     ED25519 line). On the server itself: \
+                     ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+                    );
                 ui.end_row();
 
                 ui.label("Remote Directory:");

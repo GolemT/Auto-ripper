@@ -1,6 +1,6 @@
 use anyhow::{Context, anyhow};
 use directories::ProjectDirs;
-use ripper_core::networking::Server;
+use ripper_core::networking::{HostKey, Server};
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -14,18 +14,32 @@ pub struct Config {
     pub server_port: u16,
     pub server_user: String,
     pub server_password: String,
+    /// The server's SSH host key fingerprint (`SHA256:…`). Optional only so
+    /// configs from before it existed still load; connecting requires it.
+    #[serde(default)]
+    pub server_host_key: Option<String>,
     pub remote_dir: String,
     pub tailscale_auth_key: String,
 }
 
 impl Config {
-    pub fn server(&self) -> Server {
-        Server::new(
+    /// Fails if the host key fingerprint is missing or malformed.
+    pub fn server(&self) -> anyhow::Result<Server> {
+        Ok(Server::new(
             &self.server_address,
             &self.server_user,
             &self.server_password,
             self.server_port,
-        )
+            self.host_key()?,
+        ))
+    }
+
+    pub fn host_key(&self) -> anyhow::Result<HostKey> {
+        let fingerprint = self
+            .server_host_key
+            .as_deref()
+            .context("The server fingerprint is missing; add it in the settings")?;
+        Ok(fingerprint.parse()?)
     }
 
     fn write_config_file(content: String) -> anyhow::Result<()> {

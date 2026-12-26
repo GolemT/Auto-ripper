@@ -38,7 +38,14 @@ fn main() -> eframe::Result<()> {
 
     let tailscale_up = Arc::new(AtomicBool::new(false));
     let screen = match Config::load() {
-        Ok(Some(config)) => Screen::start_setup(config, demo, tailscale_up.clone()),
+        // Configs from before the fingerprint existed: ask for it up front
+        // rather than letting the first rip fail at the upload.
+        Ok(Some(config)) => match config.host_key() {
+            Ok(_) => Screen::start_setup(config, demo, tailscale_up.clone()),
+            Err(e) => {
+                Screen::settings(SettingsForm::from_config(&config).with_error(format!("{e:#}")))
+            }
+        },
         Ok(None) => Screen::settings(SettingsForm::default()),
         Err(e) => Screen::settings(SettingsForm::default().with_error(format!("{e:#}"))),
     };

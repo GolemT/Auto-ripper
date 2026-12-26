@@ -1,13 +1,16 @@
 use crate::RipperError;
 use crate::error;
-use log::{debug, error, info};
+use log::{debug, error, info, warn};
 use russh::client;
 use russh::client::AuthResult;
 use russh::keys::PublicKeyOrCertificate;
+use russh::keys::ssh_key::Fingerprint;
 use russh_sftp::client::SftpSession;
+use std::fmt;
 use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::Arc;
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -18,20 +21,55 @@ pub struct Server {
     tcp_port: u16,
     password: String,
     user: String,
+    host_key: HostKey,
 }
 
 impl Server {
-    pub fn new(address: &str, user: &str, password: &str, port: u16) -> Self {
+    /// `host_key` is the server's expected SSH host key fingerprint. Connections
+    /// to a server presenting any other key are refused before authenticating,
+    /// so the password never reaches an impostor.
+    pub fn new(address: &str, user: &str, password: &str, port: u16, host_key: HostKey) -> Self {
         Self {
             addr: address.to_string(),
             password: password.to_string(),
             user: user.to_string(),
             tcp_port: port,
+            host_key,
         }
     }
 }
 
-struct ClientHandler;
+/// An SSH host key fingerprint in OpenSSH format, e.g. `SHA256:AbC123…`, as
+/// printed by `ssh-keygen -lF <host>` or `ssh-keygen -lf <key>.pub`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostKey(Fingerprint);
+
+impl FromStr for HostKey {
+    type Err = RipperError;
+
+    fn from_str(s: &str) -> error::Result<Self> {
+        Fingerprint::from_str(s.trim())
+            .map(HostKey)
+            .map_err(|_| RipperError::InvalidHostKey {
+                value: s.to_string(),
+            })
+    }
+}
+
+impl fmt::Display for HostKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// The key the server actually presented: its type (e.g. `ssh-ed25519`) and
+/// fingerprint, hashed the same way as the expected one.
+type SeenKey = Arc<Mutex<Option<(String, Fingerprint)>>>;
+
+struct ClientHandler {
+    expected: HostKey,
+    seen: SeenKey,
+}
 
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
@@ -39,8 +77,24 @@ impl client::Handler for ClientHandler {
         &mut self,
         server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        // TODO: actually verify the host key
-        Ok(true)
+        let PublicKeyOrCertificate::PublicKey { key, .. } = server_public_key else {
+            warn!("Server presented an SSH certificate; only plain host keys are supported");
+            return Ok(false);
+        };
+        let actual = key.fingerprint(self.expected.0.algorithm());
+        let key_type = key.algorithm().to_string();
+        *self.seen.lock().unwrap() = Some((key_type.clone(), actual));
+
+        if actual == self.expected.0 {
+            debug!("Server host key verified ({key_type} {actual})");
+            Ok(true)
+        } else {
+            error!(
+                "Server host key mismatch: expected {}, got {key_type} {actual}",
+                self.expected
+            );
+            Ok(false)
+        }
     }
 }
 
@@ -153,7 +207,30 @@ pub async fn send_data(
     let addr = format!("{}:{}", server.addr, server.tcp_port);
 
     info!("Connecting to {addr}");
-    let mut session = client::connect(config, addr, ClientHandler).await?;
+    let seen: SeenKey = Arc::default();
+    let handler = ClientHandler {
+        expected: server.host_key,
+        seen: seen.clone(),
+    };
+    let connected = client::connect(config, addr, handler).await;
+    let mut session = match connected {
+        Ok(session) => session,
+        Err(e) => {
+            // russh reports a rejected key only as a generic error; turn it
+            // into one that says what was expected and what the server sent.
+            let seen = seen.lock().unwrap().take();
+            if let Some((key_type, actual)) = seen
+                && actual != server.host_key.0
+            {
+                return Err(RipperError::HostKeyMismatch {
+                    expected: server.host_key.to_string(),
+                    actual: actual.to_string(),
+                    key_type,
+                });
+            }
+            return Err(e.into());
+        }
+    };
 
     debug!("Authenticating as {}", server.user);
     match session
@@ -214,4 +291,43 @@ pub async fn send_data(
     debug!("Disconnected from remote");
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // SHA-256 of the empty string, a well-formed fingerprint for parsing tests.
+    const VALID: &str = "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU";
+
+    #[test]
+    fn host_key_round_trips_through_display() {
+        let key: HostKey = VALID.parse().unwrap();
+        assert_eq!(key.to_string(), VALID);
+    }
+
+    #[test]
+    fn host_key_ignores_surrounding_whitespace() {
+        let key: HostKey = format!("  {VALID}\n").parse().unwrap();
+        assert_eq!(key.to_string(), VALID);
+    }
+
+    #[test]
+    fn host_key_rejects_malformed_input() {
+        for bad in [
+            "",
+            "SHA256:",
+            "MD5:abc",
+            "47DEQpj8HBSa",
+            "SHA256:not base64!",
+        ] {
+            assert!(
+                matches!(
+                    bad.parse::<HostKey>(),
+                    Err(RipperError::InvalidHostKey { .. })
+                ),
+                "{bad:?} should be rejected"
+            );
+        }
+    }
 }

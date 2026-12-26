@@ -23,7 +23,11 @@ pub fn spawn(
             return demo::run(status, progress, ctx);
         }
 
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        // One job at a time on this thread: a single-threaded runtime is enough.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
 
         info!("Starting Ripping");
         let result = rt.block_on(job.run(&progress, |stage| {

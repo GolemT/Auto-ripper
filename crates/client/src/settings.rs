@@ -1,4 +1,5 @@
 use crate::config::Config;
+use crate::theme::{self, Tone, icon};
 use eframe::egui;
 use ripper_core::networking::HostKey;
 
@@ -86,59 +87,72 @@ impl SettingsForm {
     }
 
     pub fn render(&mut self, ui: &mut egui::Ui) -> Option<Config> {
-        egui::Grid::new("settings_grid")
-            .num_columns(2)
-            .spacing([10.0, 8.0])
-            .show(ui, |ui| {
-                ui.label("Server Address:");
-                ui.text_edit_singleline(&mut self.server_address);
-                ui.end_row();
+        // Why we're here, e.g. a failed setup; first, so it isn't missed.
+        if let Some(error) = &self.error {
+            theme::notice(ui, Tone::Error, error);
+        }
 
-                ui.label("Server Port:");
-                ui.text_edit_singleline(&mut self.server_port);
-                ui.end_row();
-
-                ui.label("Server User:");
-                ui.text_edit_singleline(&mut self.server_user);
-                ui.end_row();
-
-                ui.label("Server Password:");
-                ui.add(egui::TextEdit::singleline(&mut self.server_password).password(true));
-                ui.end_row();
-
-                ui.label("Server Fingerprint:");
-                ui.add(egui::TextEdit::singleline(&mut self.server_host_key).hint_text("SHA256:…"))
+        theme::card(ui, icon::SERVER, "Server", |ui| {
+            theme::field_row(
+                ui,
+                110.0,
+                |ui| {
+                    theme::field(ui, icon::IP, "Address", |ui| {
+                        ui.add(
+                            theme::text_input(&mut self.server_address)
+                                .hint_text("my-server or 100.x.y.z"),
+                        );
+                    });
+                },
+                |ui| {
+                    theme::field(ui, icon::ETHERNET, "Port", |ui| {
+                        ui.add(theme::text_input(&mut self.server_port).hint_text("22"));
+                    });
+                },
+            );
+            ui.columns(2, |columns| {
+                theme::field(&mut columns[0], icon::ACCOUNT, "User", |ui| {
+                    ui.add(theme::text_input(&mut self.server_user));
+                });
+                theme::field(&mut columns[1], icon::LOCK, "Password", |ui| {
+                    ui.add(theme::text_input(&mut self.server_password).password(true));
+                });
+            });
+            theme::field(ui, icon::FINGERPRINT, "Host key fingerprint", |ui| {
+                ui.add(theme::text_input(&mut self.server_host_key).hint_text("SHA256:…"))
                     .on_hover_text(
                         "The server's SSH host key fingerprint. On a machine that has \
                      connected before: ssh-keygen -lF <server address> (use the \
                      ED25519 line). On the server itself: \
                      ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
                     );
-                ui.end_row();
-
-                ui.label("Remote Directory:");
-                ui.text_edit_singleline(&mut self.remote_dir);
-                ui.end_row();
-
-                ui.label("Tailscale Authkey:");
-                ui.add(egui::TextEdit::singleline(&mut self.tailscale_auth_key).password(true));
-                ui.end_row();
+                theme::hint(
+                    ui,
+                    "On the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+                );
             });
+            theme::field(ui, icon::FOLDER_NETWORK, "Remote directory", |ui| {
+                ui.add(theme::text_input(&mut self.remote_dir).hint_text("/srv/incoming"));
+            });
+        });
 
-        ui.separator();
+        theme::card(ui, icon::NETWORK, "Tailscale", |ui| {
+            theme::field(ui, icon::KEY, "Auth key", |ui| {
+                ui.add(
+                    theme::text_input(&mut self.tailscale_auth_key)
+                        .password(true)
+                        .hint_text("tskey-auth-…"),
+                );
+            });
+        });
 
         let parsed = self.parse();
         if let Err(errors) = &parsed {
-            for err in errors {
-                ui.colored_label(egui::Color32::RED, format!("⚠ {err}"));
-            }
-        }
-        if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::RED, error); // previously never displayed
+            theme::issues(ui, errors);
         }
 
-        let clicked = ui
-            .add_enabled(parsed.is_ok(), egui::Button::new("Save & connect"))
+        let clicked = theme::primary_button(ui, parsed.is_ok(), icon::SAVE, "Save & connect")
+            .on_disabled_hover_text("Fix the fields above first")
             .clicked();
         if !clicked {
             return None;

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 mod logging;
 mod metadata;
 
-use logging::{initialize_file_logging, initialize_logging};
 pub use logging::{clear_captured_logs, take_captured_logs};
+use logging::{initialize_file_logging, initialize_logging};
 pub use metadata::{ArchiveMetadata, create_meta_file, read_meta_file};
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -15,13 +15,13 @@ pub enum ContentType {
     Show,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Movie {
     pub title: String,
     pub release_year: i32,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Show {
     pub title: String,
     pub release_year: i32,

@@ -1,8 +1,10 @@
 use log::{Log, Metadata, Record};
-use simplelog::{ColorChoice, Config, ConfigBuilder, LevelFilter, SharedLogger, TermLogger, TerminalMode};
+use simplelog::{
+    ColorChoice, Config, ConfigBuilder, LevelFilter, SharedLogger, TermLogger, TerminalMode,
+};
 use simplelog::{CombinedLogger, TerminalMode::Mixed, WriteLogger};
 use std::sync::{Mutex, OnceLock};
-use std::{fs::File, path::PathBuf};
+use std::{fs::File, path::Path};
 use time::OffsetDateTime;
 
 // Terminal-only, no log file: under systemd, stdout/stderr are captured by
@@ -78,8 +80,11 @@ pub fn take_captured_logs() -> Vec<String> {
     std::mem::take(&mut *capture_buffer().lock().unwrap())
 }
 
-pub fn initialize_file_logging(output_path: &PathBuf) -> Result<(), anyhow::Error> {
-    let config = ConfigBuilder::new().add_filter_allow_str("client").build();
+pub fn initialize_file_logging(output_path: &Path) -> Result<(), anyhow::Error> {
+    let config = ConfigBuilder::new()
+        .add_filter_allow_str("client")
+        .add_filter_allow_str("ripper-core")
+        .build();
     let now = OffsetDateTime::now_utc();
     let filename = format!(
         "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.log",
@@ -90,7 +95,7 @@ pub fn initialize_file_logging(output_path: &PathBuf) -> Result<(), anyhow::Erro
         now.minute(),
         now.second()
     );
-    let file = File::create(output_path.join(filename)).expect("File creation failed");
+    let file = File::create(output_path.join(filename))?;
     let t_logger = TermLogger::new(LevelFilter::Info, config.clone(), Mixed, ColorChoice::Auto);
     let w_logger = WriteLogger::new(LevelFilter::Debug, config, file);
     CombinedLogger::init(vec![t_logger, w_logger])?;

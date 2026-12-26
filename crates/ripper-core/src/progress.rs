@@ -96,9 +96,7 @@ impl Stage {
             .is_none_or(|(t, _)| now.duration_since(*t) >= SAMPLE_INTERVAL);
         if sample_due {
             self.samples.push_back((now, self.done));
-            while self.samples.len() > 2
-                && now.duration_since(self.samples[0].0) > RATE_WINDOW
-            {
+            while self.samples.len() > 2 && now.duration_since(self.samples[0].0) > RATE_WINDOW {
                 self.samples.pop_front();
             }
         }
@@ -172,7 +170,7 @@ fn format_bytes(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut value = bytes as f64;
     let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
+    while ((value * 10.0).round_ties_even() / 10.0) >= 1024.0 && unit < UNITS.len() - 1 {
         value /= 1024.0;
         unit += 1;
     }
@@ -241,9 +239,101 @@ mod tests {
 
     #[test]
     fn formatting() {
-        assert_eq!(format_bytes(512), "512 B");
         assert_eq!(format_bytes(150 * 1024 * 1024 * 1024), "150.0 GiB");
         assert_eq!(format_duration(Duration::from_secs(33_120)), "9h 12m");
         assert_eq!(format_duration(Duration::from_secs(252)), "4m 12s");
+    }
+
+    #[test]
+    fn format_bytes_minimal_value() {
+        assert_eq!(format_bytes(0), "0 B");
+    }
+
+    #[test]
+    fn format_bytes_maximal_value() {
+        assert_eq!(format_bytes(u64::MAX), "16777216.0 TiB");
+    }
+
+    #[test]
+    fn format_bytes_random_value() {
+        assert_eq!(format_bytes(512), "512 B");
+    }
+
+    #[test]
+    fn format_bytes_one_beneath_conversion_value_bytes() {
+        assert_eq!(format_bytes(1023), "1023 B");
+    }
+
+    #[test]
+    fn format_bytes_one_beneath_conversion_value_gigabytes() {
+        assert_eq!(format_bytes(1023 * 1024 * 1024 * 1024), "1023.0 GiB");
+    }
+
+    #[test]
+    fn format_bytes_exact_conversion_value() {
+        assert_eq!(format_bytes(1024), "1.0 KiB");
+    }
+
+    #[test]
+    fn format_bytes_rounds_to_mb() {
+        assert_eq!(format_bytes(1048575), "1.0 MiB");
+    }
+
+    #[test]
+    fn format_bytes_high_ceiling() {
+        assert_eq!(format_bytes(1073217536), "1023.5 MiB");
+    }
+
+    #[test]
+    fn format_bytes_doesnt_round_to_gb() {
+        // Becomes 1023.94
+        assert_eq!(format_bytes(1073689395), "1023.9 MiB");
+    }
+
+    #[test]
+    fn format_bytes_tipping_point_for_rounding_up() {
+        // Becomes 1023.95
+        assert_eq!(format_bytes(1073689396), "1.0 GiB");
+    }
+
+    #[test]
+    fn set_before_start_is_ignored() {
+        let handle = ProgressHandle::default();
+        handle.set(10, 100);
+        assert!(handle.snapshot().is_none());
+    }
+
+    #[test]
+    fn clear_removes_stage() {
+        let handle = ProgressHandle::default();
+        handle.start("x", Unit::Bytes);
+        handle.clear();
+        assert!(handle.snapshot().is_none());
+    }
+
+    #[test]
+    fn done_beyond_total_is_clamped() {
+        let handle = ProgressHandle::default();
+        handle.start("x", Unit::Bytes);
+        handle.set(150, 100);
+        let snap = handle.snapshot().unwrap();
+        assert_eq!(snap.done, 100);
+        assert_eq!(snap.fraction, 1.0);
+    }
+
+    #[test]
+    fn zero_total_gives_zero_fraction_and_no_eta() {
+        let start = Instant::now();
+        let mut stage = Stage {
+            label: String::new(),
+            unit: Unit::Bytes,
+            done: 0,
+            total: 0,
+            samples: VecDeque::from([(start, 0)]),
+        };
+        stage.update(0, 0, start + Duration::from_secs(10));
+        let snap = stage.snapshot(start + Duration::from_secs(10));
+        assert_eq!(snap.fraction, 0.0);
+        assert!(snap.eta.is_none());
     }
 }

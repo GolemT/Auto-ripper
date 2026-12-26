@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/client", "crates/server", "crates/shared",]
+members = ["crates/client", "crates/ripper-core", "crates/server", "crates/shared",]
 
 [workspace.dependencies]
 

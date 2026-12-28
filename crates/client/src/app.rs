@@ -12,6 +12,7 @@ use ripper_core::networking::start_connection_tailscale;
 use crate::config::Config;
 use crate::dashboard::Dashboard;
 use crate::settings::SettingsForm;
+use crate::theme::{self, Tone, icon, palette};
 use crate::update::UpdateState;
 
 /// The client's version, taken from its Cargo.toml at compile time.
@@ -54,9 +55,9 @@ impl Screen {
 
     fn title(&self) -> &'static str {
         match self {
-            Screen::Dashboard(_) => "Dashboard",
-            Screen::Setup { .. } => "Setup",
-            Screen::Settings { .. } => "Settings",
+            Screen::Dashboard(_) => "dashboard",
+            Screen::Setup { .. } => "setup",
+            Screen::Settings { .. } => "settings",
         }
     }
 }
@@ -125,8 +126,9 @@ impl App {
         match &self.update {
             UpdateState::Checking(_) | UpdateState::Idle => {}
             UpdateState::Available(release) => {
+                let label = format!("Update to v{}", release.version());
                 let response = ui
-                    .add_enabled(!busy, egui::Button::new("Update"))
+                    .add_enabled(!busy, theme::bar_button(icon::DOWNLOAD, &label))
                     .on_hover_text(format!("v{} is available", release.version()))
                     .on_disabled_hover_text("Not available while a rip is running");
                 if response.clicked() {
@@ -135,16 +137,19 @@ impl App {
             }
             UpdateState::Installing { release, .. } => {
                 ui.weak(format!("Updating to v{}…", release.version()));
-                ui.spinner();
+                ui.add(egui::Spinner::new().size(14.0).color(palette::BLUE));
             }
             UpdateState::Installed => {
-                ui.label("Updated, restart to finish");
+                ui.colored_label(
+                    palette::GREEN,
+                    format!("{}  Updated, restart to finish", icon::CHECK),
+                );
             }
             UpdateState::Failed { error, .. } => {
                 let retry = ui
-                    .add_enabled(!busy, egui::Button::new("Retry update"))
+                    .add_enabled(!busy, theme::bar_button(icon::DOWNLOAD, "Retry update"))
                     .on_disabled_hover_text("Not available while a rip is running");
-                ui.colored_label(ui.visuals().error_fg_color, "Update failed")
+                ui.colored_label(palette::RED, format!("{}  Update failed", icon::ERROR))
                     .on_hover_text(error.as_str());
                 if retry.clicked() {
                     self.update.start_install();
@@ -153,20 +158,42 @@ impl App {
         }
     }
 
+    /// Left end of the status bar: whether the tunnel to the server is up.
+    fn connection_status(&self, ui: &mut egui::Ui) {
+        let (color, text) = if self.demo {
+            (palette::MAGENTA, "demo mode")
+        } else if matches!(self.screen, Screen::Setup { .. }) {
+            (palette::YELLOW, "connecting…")
+        } else if self.tailscale_up.load(Ordering::SeqCst) {
+            (palette::GREEN, "tailscale connected")
+        } else {
+            (palette::MUTED, "offline")
+        };
+        ui.label(egui::RichText::new(icon::DOT).color(color).size(10.0));
+        ui.label(
+            egui::RichText::new(format!("{}  {text}", icon::NETWORK))
+                .color(palette::SUBTEXT)
+                .size(12.5),
+        );
+    }
+
     /// Top-right button of the current screen, if it has one.
     fn top_bar_button(&self, ui: &mut egui::Ui) -> Option<Navigation> {
         match &self.screen {
             Screen::Dashboard(dashboard) => {
                 // Leaving mid-rip would drop the run's status display.
                 let response = ui
-                    .add_enabled(!dashboard.is_busy(), egui::Button::new("⚙ Settings"))
+                    .add_enabled(
+                        !dashboard.is_busy(),
+                        theme::bar_button(icon::COG, "Settings"),
+                    )
                     .on_disabled_hover_text("Not available while a rip is running");
                 response.clicked().then_some(Navigation::OpenSettings)
             }
             Screen::Settings {
                 back_to: Some(_), ..
             } => ui
-                .button("← Back")
+                .add(theme::bar_button(icon::BACK, "Back"))
                 .on_hover_text("Discard changes and return")
                 .clicked()
                 .then_some(Navigation::Back),
@@ -189,44 +216,106 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // A cheap handle (Arc inside); cloned so it can be used while `ui` is borrowed mutably.
         let ctx = ui.ctx().clone();
+        let bar_frame = egui::Frame::new()
+            .fill(palette::CRUST)
+            .inner_margin(egui::Margin::symmetric(16, 8));
 
-        egui::Panel::bottom("version_bar").show(ui, |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.weak(VERSION);
-                self.update_widget(ui);
-            });
-        });
-
-        egui::CentralPanel::default().show(ui, |ui| {
-            let mut navigation = None;
-            ui.horizontal(|ui| {
-                ui.heading(self.screen.title());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    navigation = self.top_bar_button(ui);
+        let mut navigation = None;
+        egui::Panel::top("top_bar")
+            .frame(bar_frame)
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // Reads like a shell prompt: `<disc> auto-ripper ❯ dashboard`
+                    ui.label(
+                        egui::RichText::new(icon::DISC)
+                            .color(palette::BLUE)
+                            .size(18.0),
+                    );
+                    ui.label(
+                        egui::RichText::new("auto-ripper")
+                            .family(theme::bold())
+                            .color(palette::BLUE)
+                            .size(15.0),
+                    );
+                    ui.label(egui::RichText::new(icon::PROMPT).color(palette::MUTED));
+                    ui.label(
+                        egui::RichText::new(self.screen.title())
+                            .color(palette::MAGENTA)
+                            .size(15.0),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        navigation = self.top_bar_button(ui);
+                    });
                 });
             });
-            ui.separator();
-            if let Some(navigation) = navigation {
-                self.navigate(navigation);
-            }
-            match &mut self.screen {
-                Screen::Setup { .. } => {
-                    ui.spinner();
-                    ui.label("Installing dependencies and connecting...");
-                    ctx.request_repaint();
-                }
-                Screen::Settings { form, .. } => {
-                    if let Some(config) = form.render(ui) {
-                        self.screen =
-                            Screen::start_setup(config, self.demo, self.tailscale_up.clone());
-                    }
-                }
-                Screen::Dashboard(dashboard) => {
-                    dashboard.render(ui, &ctx);
-                }
-            };
-        });
+        if let Some(navigation) = navigation {
+            self.navigate(navigation);
+        }
+
+        egui::Panel::bottom("status_bar")
+            .frame(bar_frame.inner_margin(egui::Margin::symmetric(16, 4)))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    self.connection_status(ui);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(VERSION)
+                                .color(palette::MUTED)
+                                .size(12.5),
+                        );
+                        self.update_widget(ui);
+                    });
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(palette::BASE))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| {
+                        ui.add_space(18.0);
+                        theme::centered_column(ui, 680.0, |ui| {
+                            ui.spacing_mut().item_spacing.y = 14.0;
+                            match &mut self.screen {
+                                Screen::Setup { .. } => {
+                                    setup_screen(ui);
+                                    ctx.request_repaint();
+                                }
+                                Screen::Settings { form, .. } => {
+                                    if let Some(config) = form.render(ui) {
+                                        self.screen = Screen::start_setup(
+                                            config,
+                                            self.demo,
+                                            self.tailscale_up.clone(),
+                                        );
+                                    }
+                                }
+                                Screen::Dashboard(dashboard) => {
+                                    dashboard.render(ui, &ctx);
+                                }
+                            };
+                        });
+                        ui.add_space(18.0);
+                    });
+            });
     }
+}
+
+fn setup_screen(ui: &mut egui::Ui) {
+    theme::card(ui, icon::TIMER, "Getting ready", |ui| {
+        ui.horizontal(|ui| {
+            ui.add(egui::Spinner::new().size(18.0).color(palette::BLUE));
+            ui.label("Installing dependencies and connecting to the server…");
+        });
+        theme::notice(
+            ui,
+            Tone::Info,
+            "On first launch this installs Tailscale and MakeMKV, which can take a minute.",
+        );
+    });
 }
 
 fn startup(

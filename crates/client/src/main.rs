@@ -17,6 +17,7 @@ mod demo;
 mod form;
 mod settings;
 mod state;
+mod theme;
 mod update;
 mod worker;
 
@@ -57,10 +58,25 @@ fn main() -> eframe::Result<()> {
         update: UpdateState::start_check(),
     };
 
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Auto-Ripper")
+            // Lets window managers match the window, e.g. Hyprland window rules.
+            .with_app_id("auto-ripper")
+            .with_icon(window_icon())
+            // Tall enough for the tallest screen (settings with an error
+            // on top) without scrolling; measured, so recheck after layout changes.
+            .with_inner_size([600.0, 840.0])
+            .with_min_inner_size([460.0, 520.0]),
+        ..Default::default()
+    };
     let run_result = eframe::run_native(
         "Auto-Ripper",
-        eframe::NativeOptions::default(),
-        Box::new(|_cc| Ok(Box::new(app))),
+        options,
+        Box::new(|cc| {
+            theme::apply(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
     );
 
     if !demo && let Err(e) = stop_tailscale_connection() {
@@ -68,6 +84,14 @@ fn main() -> eframe::Result<()> {
     }
 
     run_result
+}
+
+/// Title bar / taskbar icon; see assets/icon. Wayland ignores it and goes
+/// by the app id's desktop entry instead.
+fn window_icon() -> eframe::egui::IconData {
+    // Compiled in and checked by `window_icon_decodes`, so it can't fail.
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon/icon-128.png"))
+        .expect("bundled icon is a valid PNG")
 }
 
 /// See `demo.rs`. Always false in release builds, so the flag can't do
@@ -91,5 +115,14 @@ fn data_dir() -> PathBuf {
     match ProjectDirs::from("", "", "auto-ripper") {
         Some(dirs) => dirs.data_local_dir().to_path_buf(),
         None => std::env::temp_dir().join("auto-ripper"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn window_icon_decodes() {
+        let icon = super::window_icon();
+        assert_eq!((icon.width, icon.height), (128, 128));
     }
 }

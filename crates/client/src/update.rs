@@ -272,8 +272,26 @@ fn to_release(r: GitlabRelease) -> Option<Release> {
     }
 }
 
+/// TLS through rustls with ring; see Cargo.toml for why not ureq's default.
+///
+/// rustls deprecates ring's provider because it lacks post-quantum key
+/// exchange, which guards recorded traffic against being decrypted years
+/// later. These requests only fetch public release data and send no
+/// credentials, and downloads are checked against SHA256SUMS, so there's
+/// nothing confidential for it to protect here.
+#[allow(deprecated)]
+fn tls_config() -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::Rustls)
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .build()
+}
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(tls_config())
         .timeout_global(Some(Duration::from_secs(15)))
         .user_agent(concat!("auto-ripper-client/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -282,6 +300,7 @@ fn agent() -> ureq::Agent {
 
 fn download_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(tls_config())
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_body(Some(Duration::from_secs(300))) // Wait 5 minutes for download to finish
         .user_agent(concat!("auto-ripper-client/", env!("CARGO_PKG_VERSION")))

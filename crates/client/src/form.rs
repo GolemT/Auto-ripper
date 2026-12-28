@@ -1,5 +1,7 @@
-use eframe::egui;
+use eframe::egui::{self, RichText};
 use shared::{ArchiveMetadata, ContentType, Movie, Show};
+
+use crate::theme::{self, icon, palette};
 
 #[derive(Default)]
 pub struct Form {
@@ -12,50 +14,50 @@ pub struct Form {
 
 impl Form {
     pub fn render(&mut self, ui: &mut egui::Ui) {
-        egui::Grid::new("input_grid")
-            .num_columns(2)
-            .spacing([10.0, 8.0])
-            .show(ui, |ui| {
-                ui.label("Title:");
-                ui.text_edit_singleline(&mut self.title);
-                ui.end_row();
+        theme::field(ui, icon::TITLE, "Title", |ui| {
+            ui.add(theme::text_input(&mut self.title).hint_text("e.g. Inception"));
+        });
 
-                ui.label("Release Year:");
-                ui.text_edit_singleline(&mut self.release_year);
-                ui.end_row();
-
-                ui.label("Type:");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.content_type, ContentType::Movie, "Movie");
-                    ui.selectable_value(&mut self.content_type, ContentType::Show, "Show");
+        match self.content_type {
+            ContentType::Movie => {
+                theme::field(ui, icon::CALENDAR, "Release year", |ui| {
+                    ui.add(theme::text_input(&mut self.release_year).hint_text("2010"));
                 });
-                ui.end_row();
-
-                if self.content_type == ContentType::Show {
-                    ui.label("Season:");
-                    ui.text_edit_singleline(&mut self.season);
-                    ui.end_row();
-                    ui.label("Disk:");
-                    ui.text_edit_singleline(&mut self.disk);
-                    ui.end_row();
-                }
-            });
-
-        ui.separator();
+            }
+            ContentType::Show => {
+                ui.columns(3, |columns| {
+                    theme::field(&mut columns[0], icon::CALENDAR, "Release year", |ui| {
+                        ui.add(theme::text_input(&mut self.release_year).hint_text("2010"));
+                    });
+                    theme::field(&mut columns[1], icon::NUMBER, "Season", |ui| {
+                        ui.add(theme::text_input(&mut self.season).hint_text("1"));
+                    });
+                    theme::field(&mut columns[2], icon::DISC, "Disk", |ui| {
+                        ui.add(theme::text_input(&mut self.disk).hint_text("1"));
+                    });
+                });
+            }
+        }
 
         let folder_name = self.preview_folder_name();
+        theme::field(ui, icon::FOLDER, "Folder name", |ui| {
+            egui::Frame::new()
+                .fill(palette::SUNKEN)
+                .corner_radius(8)
+                .inner_margin(egui::Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(folder_name)
+                            .family(egui::FontFamily::Monospace)
+                            .color(palette::CYAN),
+                    );
+                });
+        });
 
-        ui.label(format!("Folder name: {folder_name}"));
-
-        // collect validation problems
-        match self.parse() {
-            Ok(_) => (),
-            Err(errors) => {
-                for err in &errors {
-                    ui.colored_label(egui::Color32::RED, format!("⚠ {err}"));
-                }
-            }
-        };
+        if let Err(errors) = self.parse() {
+            theme::issues(ui, &errors);
+        }
     }
 
     /// Builds the staging folder name, e.g. "s_sherlock_2010_Disk1" or "m_inception_2010"
@@ -112,6 +114,21 @@ impl Form {
             _ => Err(errors),
         }
     }
+}
+
+/// The movie/show toggle; it decides which fields the form shows, so it
+/// sits in the card header. Meant for a right-to-left layout.
+pub fn type_toggle(ui: &mut egui::Ui, content_type: &mut ContentType) {
+    ui.selectable_value(
+        content_type,
+        ContentType::Show,
+        RichText::new(format!("{}  Show", icon::SHOW)),
+    );
+    ui.selectable_value(
+        content_type,
+        ContentType::Movie,
+        RichText::new(format!("{}  Movie", icon::MOVIE)),
+    );
 }
 
 /// Turns a title into a folder-name-safe slug: lowercase letters and digits,

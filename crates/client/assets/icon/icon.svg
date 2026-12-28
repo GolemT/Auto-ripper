@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Auto-Ripper app icon: a disc with a terminal prompt, Tokyo Night colors.
+       Source of icon.ico / icon-*.png; regenerate with render.sh. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#232741"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <linearGradient id="disc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7dcfff"/>
+      <stop offset="0.5" stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#bb9af7"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)" stroke="#2f344d" stroke-width="4"/>
+
+  <!-- disc -->
+  <circle cx="146" cy="112" r="86" fill="url(#disc)"/>
+  <circle cx="146" cy="112" r="70" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="3"/>
+  <circle cx="146" cy="112" r="54" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3"/>
+  <!-- light reflection -->
+  <path d="M146 112 L 96 42 A 86 86 0 0 1 176 31 Z" fill="#ffffff" fill-opacity="0.22"/>
+  <circle cx="146" cy="112" r="28" fill="#283457"/>
+  <circle cx="146" cy="112" r="12" fill="#1a1b26"/>
+
+  <!-- terminal prompt badge -->
+  <rect x="30" y="146" width="120" height="80" rx="20" fill="#13141c" stroke="#3b4261" stroke-width="4"/>
+  <polyline points="56,168 78,186 56,204" fill="none" stroke="#7dcfff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="92" y="196" width="34" height="11" rx="5.5" fill="#9ece6a"/>
+</svg>

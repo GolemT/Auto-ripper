@@ -3,7 +3,7 @@ use simplelog::{
     ColorChoice, Config, ConfigBuilder, LevelFilter, SharedLogger, TermLogger, TerminalMode,
 };
 use simplelog::{CombinedLogger, TerminalMode::Mixed, WriteLogger};
-use std::sync::{Mutex, OnceLock};
+use std::cell::RefCell;
 use std::{fs::File, path::Path};
 use time::OffsetDateTime;
 
@@ -33,9 +33,8 @@ struct CapturingLogger {
     level: LevelFilter,
 }
 
-fn capture_buffer() -> &'static Mutex<Vec<String>> {
-    static CAPTURE: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
-    CAPTURE.get_or_init(|| Mutex::new(Vec::new()))
+thread_local! {
+    static CAPTURE: RefCell<Vec<String>> = const {RefCell::new(vec![])};
 }
 
 impl Log for CapturingLogger {
@@ -46,7 +45,7 @@ impl Log for CapturingLogger {
     fn log(&self, record: &Record) {
         if self.enabled(record.metadata()) {
             let line = format!("[{}] {}", record.level(), record.args());
-            capture_buffer().lock().unwrap().push(line);
+            CAPTURE.with_borrow_mut(|lines| lines.push(line));
         }
     }
 
@@ -71,13 +70,13 @@ impl SharedLogger for CapturingLogger {
 /// (e.g. processing one archive) whose logs should be dumpable on their own,
 /// independent of whatever was logged before it.
 pub fn clear_captured_logs() {
-    capture_buffer().lock().unwrap().clear();
+    CAPTURE.with_borrow_mut(|lines| lines.clear());
 }
 
 /// Returns everything captured since the last `clear_captured_logs()` call
 /// (or program start), and clears the buffer.
 pub fn take_captured_logs() -> Vec<String> {
-    std::mem::take(&mut *capture_buffer().lock().unwrap())
+    CAPTURE.take()
 }
 
 pub fn initialize_file_logging(output_path: &Path) -> Result<(), anyhow::Error> {
@@ -100,4 +99,87 @@ pub fn initialize_file_logging(output_path: &Path) -> Result<(), anyhow::Error> 
     let w_logger = WriteLogger::new(LevelFilter::Debug, config, file);
     CombinedLogger::init(vec![t_logger, w_logger])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use log::{Level, RecordBuilder};
+    use std::sync::Barrier;
+
+    use super::*;
+
+    fn log(logger: &CapturingLogger, level: Level, message: &str) {
+        logger.log(
+            &RecordBuilder::new()
+                .level(level)
+                .args(format_args!("{message}"))
+                .build(),
+        );
+    }
+
+    #[test]
+    fn logs_only_per_thread() {
+        let logger = CapturingLogger {
+            level: LevelFilter::Info,
+        };
+        // Both threads log before either one reads its buffer.
+        let both_logged = Barrier::new(2);
+
+        let (a, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| {
+                log(&logger, Level::Info, "a1");
+                both_logged.wait();
+                log(&logger, Level::Info, "a2");
+                take_captured_logs()
+            });
+            let b = s.spawn(|| {
+                log(&logger, Level::Info, "b1");
+                both_logged.wait();
+                take_captured_logs()
+            });
+            (a.join().unwrap(), b.join().unwrap())
+        });
+
+        assert_eq!(a, ["[INFO] a1", "[INFO] a2"]);
+        assert_eq!(b, ["[INFO] b1"]);
+        // Nothing leaked into the thread running the test either.
+        assert!(take_captured_logs().is_empty());
+    }
+
+    #[test]
+    fn take_empties_the_buffer() {
+        let logger = CapturingLogger {
+            level: LevelFilter::Info,
+        };
+
+        log(&logger, Level::Info, "first");
+
+        assert_eq!(take_captured_logs(), ["[INFO] first"]);
+        assert!(take_captured_logs().is_empty());
+    }
+
+    #[test]
+    fn clear_discards_earlier_lines() {
+        let logger = CapturingLogger {
+            level: LevelFilter::Info,
+        };
+
+        log(&logger, Level::Info, "before");
+        clear_captured_logs();
+        log(&logger, Level::Info, "after");
+
+        assert_eq!(take_captured_logs(), ["[INFO] after"]);
+    }
+
+    #[test]
+    fn skips_lines_below_the_level() {
+        let logger = CapturingLogger {
+            level: LevelFilter::Info,
+        };
+
+        log(&logger, Level::Debug, "debug");
+        log(&logger, Level::Warn, "warn");
+
+        assert_eq!(take_captured_logs(), ["[WARN] warn"]);
+    }
 }

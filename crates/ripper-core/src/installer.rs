@@ -16,11 +16,12 @@ fn install_dependencies() -> error::Result<()> {
     if is_tailscale_installed() {
         info!("Tailscale already installed, skipping");
     } else {
-        // `.status()` instead of `.output()`: the real install.sh calls `sudo`
+        // `.status()` instead of `.output()`: the real install.sh calls `pkexec`
         // internally, which needs a real TTY to prompt for a password. `.output()`
         // pipes stdio and sudo can't ask for a password through a pipe.
         info!("Installing tailscale");
-        let tailscale_status = Command::new("sh")
+        let tailscale_status = Command::new("pkexec")
+            .arg("sh")
             .arg("-c")
             .arg("curl -fsSL https://tailscale.com/install.sh | sh")
             .status()?;
@@ -75,7 +76,7 @@ fn grant_tailscale_operator() -> error::Result<()> {
     info!("Granting {user} tailscale operator permissions");
     // `.status()`: needs a real TTY for sudo's password prompt.
     let args = ["tailscale", "set", &format!("--operator={user}")];
-    let status = Command::new("sudo").args(args).status()?;
+    let status = Command::new("pkexec").args(args).status()?;
 
     if !status.success() {
         error!("Failed to set tailscale operator: {status}");

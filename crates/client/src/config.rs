@@ -49,10 +49,11 @@ impl Config {
                 return Err(anyhow!("Path did not return a valid parent directory"));
             };
             std::fs::create_dir_all(parent_dir)?;
-            std::fs::write(&path, content)?;
-            #[cfg(unix)] // On linux, make the file readable only by user
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         }
+        std::fs::write(&path, &content)?;
+        #[cfg(unix)] // On linux, make the file readable only by user
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+
         Ok(())
     }
 

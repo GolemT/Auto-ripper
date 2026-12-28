@@ -46,6 +46,7 @@ pub fn spawn(
         info!("Writing metadata file");
         if let Err(e) = create_meta_file(&meta_path, &metadata) {
             *status.lock().unwrap() = AppState::Error(format!("Error writing metadata: {e}"));
+            ctx.request_repaint();
             error!("{e}");
             return;
         }

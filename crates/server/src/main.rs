@@ -12,7 +12,9 @@ use std::sync::mpsc;
 use crate::processing::process;
 
 mod jellyfin;
+mod probe;
 mod processing;
+mod sanitize;
 mod transcode;
 mod zip;
 

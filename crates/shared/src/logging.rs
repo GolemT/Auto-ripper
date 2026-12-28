@@ -22,7 +22,11 @@ pub fn initialize_logging() -> Result<(), anyhow::Error> {
         .and_then(|s| s.parse::<LevelFilter>().ok())
         .unwrap_or(LevelFilter::Info);
 
-    let config = ConfigBuilder::new().add_filter_allow_str("server").build();
+    let config = ConfigBuilder::new()
+        .add_filter_allow_str("server")
+        .set_thread_level(LevelFilter::Error)
+        .set_thread_mode(simplelog::ThreadLogMode::Names)
+        .build();
     let term_logger = TermLogger::new(level, config, TerminalMode::Mixed, ColorChoice::Auto);
     let capture_logger: Box<dyn SharedLogger> = Box::new(CapturingLogger { level });
     CombinedLogger::init(vec![term_logger, capture_logger])?;

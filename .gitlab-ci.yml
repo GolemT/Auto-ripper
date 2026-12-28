@@ -106,7 +106,7 @@ release:
         echo "$RELEASE_TAG already released, skipping"
         exit 0
       fi
-    - echo "Creating release v$RELEASE_VERSION"
+    - echo "Creating release v$RELEASE_TAG"
     - cd dist && sha256sum auto-ripper-linux-x86_64 auto-ripper-windows-x86_64.exe > SHA256SUMS && cd ..
     # Upload before the release step runs, so a failed upload never leaves a
     # release with dead links behind.

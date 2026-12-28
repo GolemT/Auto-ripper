@@ -5,6 +5,8 @@ use anyhow::anyhow;
 use log::{info, warn};
 use shared::{ArchiveMetadata, Movie, read_meta_file};
 
+use crate::limit::Limit;
+
 use super::jellyfin::{Library, files_in, largest, main_file};
 use super::probe::{is_better, probe};
 use super::sanitize::sanitize_metadata;
@@ -19,7 +21,11 @@ enum Outcome {
     Discarded(Movie),
 }
 
-pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::Error> {
+pub fn process(
+    meta_path: PathBuf,
+    archive_path: PathBuf,
+    encodes: &Limit,
+) -> Result<(), anyhow::Error> {
     info!("Processing archive {}", archive_path.display());
 
     // Derived up front, independent of whether any step below succeeds, so
@@ -41,6 +47,7 @@ pub fn process(meta_path: PathBuf, archive_path: PathBuf) -> Result<(), anyhow::
         &staging_dir,
         &delivery_dir,
         &library,
+        encodes,
     ) {
         Ok(outcome) => outcome,
         Err(err) => {
@@ -85,6 +92,7 @@ fn run_pipeline(
     staging_dir: &Path,
     delivery_dir: &Path,
     library: &Library,
+    encodes: &Limit,
 ) -> Result<Outcome, anyhow::Error> {
     // The only place the title gets sanitized; everything below uses this.
     let content = sanitize_metadata(read_meta_file(meta_path)?)?;
@@ -125,6 +133,7 @@ fn run_pipeline(
         staging_dir.display()
     );
     for file in &files {
+        let _permit = encodes.acquire();
         transcode_file(file).map_err(|err| anyhow!("Unable to transcode file: {}", err))?;
     }
 

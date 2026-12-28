@@ -9,9 +9,10 @@ use std::fs::{read_dir, remove_dir_all, rename};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use crate::processing::process;
+use crate::{limit::Limit, processing::process};
 
 mod jellyfin;
+mod limit;
 mod probe;
 mod processing;
 mod sanitize;
@@ -20,6 +21,7 @@ mod zip;
 
 fn main() -> Result<(), anyhow::Error> {
     init_logging(None).expect("Error initializing logging");
+    let encodes = Limit::new(1);
 
     cleanup_stale_artifacts();
 
@@ -74,7 +76,8 @@ fn main() -> Result<(), anyhow::Error> {
                         clear_captured_logs();
                         let archive_path = meta_path.with_extension("");
                         info!("Detected finished upload: {}", meta_path.display());
-                        if let Err(err) = process(meta_path.clone(), archive_path.clone()) {
+                        if let Err(err) = process(meta_path.clone(), archive_path.clone(), &encodes)
+                        {
                             error!(
                                 "Error processing archive {}: {}",
                                 archive_path.display(),

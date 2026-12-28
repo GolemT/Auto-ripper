@@ -14,6 +14,7 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
+panic = "abort"
 
 # The server daemon, built for speed instead:
 #   cargo build --profile release-server -p server
@@ -22,3 +23,4 @@ strip = true
 inherits = "release"
 opt-level = 3
 lto = "fat"
+panic = "unwind"
